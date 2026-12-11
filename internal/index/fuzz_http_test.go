@@ -302,7 +302,7 @@ func routeStatuses(rt route) map[int]bool {
 
 // FuzzIndexHTTP asks every route of the index anything: its path's parts the rig's own or fuzzed, its query fuzzed
 // and its own parameters given fuzzed values. Every answer comes within seconds and 256 MiB, with a status its route
-// documents and never 500, as JSON when it is 200.
+// documents and never 500, and when it is 200 as JSON its route's schema describes.
 func FuzzIndexHTTP(f *testing.F) {
 	if testing.Short() {
 		f.Skip("builds a swarm")
@@ -393,5 +393,148 @@ func FuzzIndexHTTP(f *testing.F) {
 		if ct := rec.Header().Get("Content-Type"); ct != "application/json" || !json.Valid(rec.Body.Bytes()) {
 			t.Fatalf("%s: %s %.300q", what, ct, rec.Body.String())
 		}
+		d := json.NewDecoder(bytes.NewReader(rec.Body.Bytes()))
+		d.UseNumber()
+		var v any
+		d.Decode(&v)
+		ok := apiDoc()["paths"].(map[string]any)[rt.path].(map[string]any)["get"].(map[string]any)["responses"].(map[string]any)["200"]
+		schema := ok.(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+		if problems := schemaProblems(schema, v, "answer"); len(problems) > 0 {
+			t.Fatalf("%s: %q", what, problems[:min(len(problems), 5)])
+		}
 	})
+}
+
+// apiDoc is the index's OpenAPI document, read once.
+var apiDoc = sync.OnceValue(func() map[string]any {
+	var doc map[string]any
+	if err := json.Unmarshal(OpenAPI(), &doc); err != nil {
+		panic(err)
+	}
+	return doc
+})
+
+func schemaRef(sch map[string]any) map[string]any {
+	for {
+		ref, ok := sch["$ref"].(string)
+		if !ok {
+			return sch
+		}
+		sch = apiDoc()["components"].(map[string]any)["schemas"].(map[string]any)[strings.TrimPrefix(ref, "#/components/schemas/")].(map[string]any)
+	}
+}
+
+// schemaFields gathers an object schema's properties and required names through its references and allOf.
+func schemaFields(sch map[string]any) (map[string]any, []string) {
+	sch = schemaRef(sch)
+	props := map[string]any{}
+	var required []string
+	if p, ok := sch["properties"].(map[string]any); ok {
+		for k, v := range p {
+			props[k] = v
+		}
+	}
+	for _, r := range anyList(sch["required"]) {
+		required = append(required, r.(string))
+	}
+	for _, part := range anyList(sch["allOf"]) {
+		p, r := schemaFields(part.(map[string]any))
+		for k, v := range p {
+			props[k] = v
+		}
+		required = append(required, r...)
+	}
+	return props, required
+}
+
+func anyList(v any) []any {
+	l, _ := v.([]any)
+	return l
+}
+
+// schemaProblems is what is wrong with v as the document's schema describes it, as internal/e2e's spec check reads
+// it: an object holds exactly the properties its schema names, those required among them, each of its type, a string
+// one of its values and a time a time, an integer at least its minimum.
+func schemaProblems(sch map[string]any, v any, at string) []string {
+	sch = schemaRef(sch)
+	if sch["properties"] != nil || sch["allOf"] != nil {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return []string{at + ": not an object"}
+		}
+		props, required := schemaFields(sch)
+		var out []string
+		for _, r := range required {
+			if _, ok := m[r]; !ok {
+				out = append(out, at+": lacks "+r)
+			}
+		}
+		for k, val := range m {
+			p, ok := props[k]
+			if !ok {
+				out = append(out, at+": has "+k+", which the document doesn't name")
+				continue
+			}
+			out = append(out, schemaProblems(p.(map[string]any), val, at+"."+k)...)
+		}
+		return out
+	}
+	bad := func(why string) []string { return []string{fmt.Sprintf("%s: %s (%.80v)", at, why, v)} }
+	switch sch["type"] {
+	case "object":
+		m, ok := v.(map[string]any)
+		if !ok {
+			return bad("not an object")
+		}
+		var out []string
+		if ap, ok := sch["additionalProperties"].(map[string]any); ok {
+			for k, val := range m {
+				out = append(out, schemaProblems(ap, val, at+"."+k)...)
+			}
+		}
+		return out
+	case "array":
+		a, ok := v.([]any)
+		if !ok {
+			return bad("not an array")
+		}
+		var out []string
+		for i, x := range a {
+			out = append(out, schemaProblems(sch["items"].(map[string]any), x, fmt.Sprintf("%s[%d]", at, i))...)
+		}
+		return out
+	case "string":
+		str, ok := v.(string)
+		if !ok {
+			return bad("not a string")
+		}
+		if sch["format"] == "date-time" {
+			if _, err := time.Parse(time.RFC3339Nano, str); err != nil {
+				return bad("not an RFC 3339 time")
+			}
+		}
+		if e := anyList(sch["enum"]); len(e) > 0 && !slices.Contains(e, any(str)) {
+			return bad("not one of its values")
+		}
+		if c, ok := sch["const"]; ok && c != str {
+			return bad("not its one value")
+		}
+	case "integer":
+		n, ok := v.(json.Number)
+		if !ok {
+			return bad("not a number")
+		}
+		i, err := n.Int64()
+		if err != nil {
+			return bad("not an integer")
+		}
+		if lo, ok := sch["minimum"].(float64); ok && float64(i) < lo {
+			return bad("under its minimum")
+		}
+	case "boolean":
+		if _, ok := v.(bool); !ok {
+			return bad("not a boolean")
+		}
+	}
+	return nil
 }
