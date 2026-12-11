@@ -126,8 +126,8 @@ func checkRanges(t *testing.T, what, shown string, ranges [][]int, needles []str
 	}
 }
 
-// FuzzSearchHits searches a file for a query as Search does, by its code, its declarations' names, and as a task's
-// text: every hit's snippets and names highlight where a term matches, within the text shown.
+// FuzzSearchHits searches a file for a query as Search does, by its code and its declarations' names, and its text as
+// a task's and a post's: every hit's snippets, title and names highlight where a term matches, within the text shown.
 func FuzzSearchHits(f *testing.F) {
 	seeds := erdosSeeds(f)
 	for _, c := range []struct {
@@ -199,6 +199,24 @@ func FuzzSearchHits(f *testing.F) {
 		_, count, top := rs.c.docs[0].scan(terms, &fold)
 		if count > len(terms)*maxOccur || len(top) > maxAnchors {
 			t.Fatalf("%d matches, %d anchors", count, len(top))
+		}
+
+		// The text as a task's and a post's, as the log's JSON gives them: valid UTF-8.
+		tx := strings.ToValidUTF8(text, "\uFFFD")
+		st := &state.State{SwarmID: "oas1x", Tasks: map[string]*state.Task{"t-1": {ID: "t-1", Title: clip(tx, 200), Body: tx,
+			Criteria: tx, Status: "open"}}}
+		ti := buildText(1, st, []*postDocText{{text: tx, post: postDoc{index: 5, kind: "msg.post", task: "t-1"}}})
+		for kind, ms := range map[string][]docMatch{"tasks": rankTasks(ctx, ti.tasks, st, terms),
+			"talk": rankTalk(ctx, ti.talk, st, terms)} {
+			for _, m := range ms {
+				h := m.hit(kind, terms, st, nil, &fl)
+				checkRanges(t, kind+" title", h.Title, h.TitleRanges, texts)
+				for _, sn := range h.Snippets {
+					for _, l := range sn.Lines {
+						checkRanges(t, kind, l.Text, l.Ranges, texts)
+					}
+				}
+			}
 		}
 	})
 }
