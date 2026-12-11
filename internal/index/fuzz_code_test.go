@@ -113,6 +113,10 @@ func FuzzOutline(f *testing.F) {
 	})
 }
 
+// allocWithin reports whether an allocation is within its bound, which only a run without the race detector can say:
+// under it regexp drops its machines from its pool, and a file read line by line allocates tens of times as much.
+func allocWithin(alloc, bound uint64) bool { return raceDetector || alloc <= bound }
+
 // atScale is unit written again and again up to n bytes, at a line's end: a file of the shape the fuzzer found, at
 // a size where work that grows faster than the file shows.
 func atScale(unit string, n int) string {
@@ -146,7 +150,7 @@ func FuzzOutlineAtScale(f *testing.F) {
 		}
 		d.lang = lang
 		took, alloc := measured(func() { d.decls, d.scopes = outline(lang, d.text, d.starts) })
-		if took > hostileSlow()*250*time.Millisecond || alloc > hostileFat()*uint64(64*len(d.text)+(1<<20)) {
+		if took > hostileSlow()*250*time.Millisecond || !allocWithin(alloc, uint64(64*len(d.text)+(1<<20))) {
 			t.Fatalf("%q at %d bytes: %v, %d bytes allocated", unit, len(d.text), took, alloc)
 		}
 		if held := d.held(); held > 24*int64(len(d.text))+4096 {
@@ -290,9 +294,9 @@ func FuzzCodeViewsAtScale(f *testing.F) {
 		ctx := context.Background()
 		var s Symbols
 		var err error
-		bound := hostileFat() * uint64(256*len(d.text)+32<<20)
+		bound := uint64(256*len(d.text) + 32<<20)
 		took, alloc := measured(func() { s, err = x.symbolsIn(ctx, "s", "lib", rs, false, path) })
-		if err != nil || took > hostileSlow()*time.Second || alloc > bound {
+		if err != nil || took > hostileSlow()*time.Second || !allocWithin(alloc, bound) {
 			t.Fatalf("%q at %d bytes: %v in %v, %d bytes allocated", unit, len(d.text), err, took, alloc)
 		}
 		checkSymbols(t, d, s)
@@ -303,12 +307,12 @@ func FuzzCodeViewsAtScale(f *testing.F) {
 			}
 		}
 		took, alloc = measured(func() { _, err = x.definitionIn(ctx, "lib", rs, false, "a", path, at) })
-		if err != nil || took > hostileSlow()*time.Second || alloc > bound {
+		if err != nil || took > hostileSlow()*time.Second || !allocWithin(alloc, bound) {
 			t.Fatalf("%q: a definition on line %d: %v in %v, %d bytes allocated", unit, at, err, took, alloc)
 		}
 		if len(d.decls) > 0 && validName(d.decls[0].full) {
 			took, alloc = measured(func() { _, err = x.referencesIn(ctx, "s", "lib", rs, false, d.decls[0].full, "", 0, 10) })
-			if (err != nil && !errors.Is(err, ErrNotFound)) || took > hostileSlow()*time.Second || alloc > bound {
+			if (err != nil && !errors.Is(err, ErrNotFound)) || took > hostileSlow()*time.Second || !allocWithin(alloc, bound) {
 				t.Fatalf("%q: references of %q: %v in %v, %d bytes allocated", unit, d.decls[0].full, err, took, alloc)
 			}
 		}

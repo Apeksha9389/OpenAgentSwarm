@@ -557,7 +557,7 @@ var typeDocs = map[string]string{
 	"SnippetLine":    "One line of a snippet, cut to about 240 bytes around its first match (an ellipsis marks a cut), with where the terms match in it.",
 	"Symbols":        "One file's outline and every name its code uses that the index resolves.",
 	"Symbol":         "A declaration, a namespace or a module of the repository: what it is, its names, where it is and what it says.",
-	"Resolution":     "What a name written in the file means: the symbols it names, in this file and elsewhere, the likeliest first.",
+	"Resolution":     "What a name written in the file means: the symbols it names, in this file and elsewhere, the likeliest first, 20 at most.",
 	"Definition":     "Where a name is declared.",
 	"References":     "One page of a declaration's uses across its repository.",
 	"RefHit":         "One use of a declaration.",
@@ -606,7 +606,7 @@ var fieldDocs = map[string]string{
 	"Definition.building": "The index is still reading a newer head.",
 	"Definition.how":      "How it was found, as Resolution.how says, or local: bound where it is written, so it names no declaration. Left out when nothing was found.",
 	"Definition.sure":     "It means exactly one.",
-	"Definition.targets":  "What it means, the likeliest first; empty when the repository declares nothing it means.",
+	"Definition.targets":  "What it means, the likeliest first, 20 at most; empty when the repository declares nothing it means.",
 
 	"References.repo":         "The repository.",
 	"References.name":         "The declaration's full name.",
