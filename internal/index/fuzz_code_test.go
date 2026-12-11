@@ -317,8 +317,9 @@ func FuzzCodeViewsAtScale(f *testing.F) {
 
 // TestCodeViewsReadLongLinesImportsAndOpensOnce reads files the fuzzer found costing the code views far more than
 // their size, each at the most the index reads of a file: uses on one long line, whose columns were each counted from
-// the line's start; Python imports of one module, each of which read the module's paths afresh at every use; and
-// Lean opens, each of which listed the opens before it and joined its namespaces afresh at every use.
+// the line's start; Python imports of one module, each of which read the module's paths afresh at every use; Lean
+// opens, each of which listed the opens before it and joined its namespaces afresh at every use; and Python classes
+// of one name, each of which every use listed though an answer names 20 at most.
 func TestCodeViewsReadLongLinesImportsAndOpensOnce(t *testing.T) {
 	if testing.Short() {
 		t.Skip("reads large files")
@@ -334,6 +335,7 @@ func TestCodeViewsReadLongLinesImportsAndOpensOnce(t *testing.T) {
 		{"python", "import a\na.b\n", time.Second, 64},
 		{"python", "from . import a\na\n", time.Second, 64},
 		{"lean", "open 0!A\n", time.Second, 96},
+		{"python", "   C 000\n class C 000000000000000", time.Second, 128},
 	} {
 		ext := map[string]string{"lean": "lean", "python": "py"}[c.lang]
 		rs := oneFileRepo(c.lang, "F."+ext, atScale(c.unit, MaxBlob))

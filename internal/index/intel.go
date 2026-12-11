@@ -417,8 +417,8 @@ func (f *intelFile) pyLocals(k int32) map[string]bool {
 	return l
 }
 
-// declsFull are the declarations of a language with a full name, as written, that a file may name: a private one
-// only in its own file, and a protected one only by more than its last part.
+// declsFull are the declarations of a language with a full name, as written, that a file may name, the first
+// maxTargets of them: a private one only in its own file, and a protected one only by more than its last part.
 func (f *intelFile) declsFull(full string, atomic bool) []symRef {
 	var out []symRef
 	es := f.rs.declsNamed(foldString(full))
@@ -432,7 +432,9 @@ func (f *intelFile) declsFull(full string, atomic bool) []symRef {
 			(dc.mods&modProtected != 0 && atomic) {
 			continue
 		}
-		out = append(out, symRef{int32(e.ref.doc), 'd', int32(e.ref.decl)})
+		if out = append(out, symRef{int32(e.ref.doc), 'd', int32(e.ref.decl)}); len(out) == maxTargets {
+			break
+		}
 	}
 	return out
 }
@@ -652,17 +654,18 @@ func (f *intelFile) lookupLean(id string, c leanCtx, root bool) []symRef {
 	return dedupe(found)
 }
 
+// dedupe keeps the first maxTargets of a list that differ.
 func dedupe(l []symRef) []symRef {
 	seen := map[symRef]bool{}
 	out := l[:0]
 	for _, r := range l {
+		if len(out) == maxTargets {
+			break
+		}
 		if !seen[r] {
 			seen[r] = true
 			out = append(out, r)
 		}
-	}
-	if len(out) > maxTargets {
-		out = out[:maxTargets]
 	}
 	return out
 }
@@ -1030,8 +1033,8 @@ func (f *intelFile) findPyModules(mod string) []int32 {
 	return found
 }
 
-// pyTop are the declarations of a Python file at its top named so, following an import that file makes of the name,
-// a few deep.
+// pyTop are the declarations of a Python file at its top named so, the first maxTargets of them, following an import
+// that file makes of the name, a few deep.
 func (f *intelFile) pyTop(di int32, name string, depth int) []symRef {
 	rs := f.rs
 	d := rs.c.docs[di]
@@ -1041,7 +1044,9 @@ func (f *intelFile) pyTop(di int32, name string, depth int) []symRef {
 	}
 	for k, dc := range d.decls {
 		if dc.full == name {
-			out = append(out, symRef{di, 'd', int32(k)})
+			if out = append(out, symRef{di, 'd', int32(k)}); len(out) == maxTargets {
+				break
+			}
 		}
 	}
 	if len(out) > 0 || depth >= 3 {

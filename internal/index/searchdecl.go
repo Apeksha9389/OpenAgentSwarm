@@ -547,10 +547,7 @@ func pyOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 			if full {
 				continue
 			}
-			for _, s := range readPyImport(string(text)) {
-				if len(scopes) >= maxScopes {
-					break
-				}
+			for _, s := range readPyImport(string(text), maxScopes-len(scopes)) {
 				s.line, s.end, s.at = k+1, n, from+indent
 				scopes = append(scopes, s)
 				imports = append(imports, pending{len(scopes) - 1, indent})
@@ -630,13 +627,17 @@ func pyTripleAfter(l, quote string) string {
 
 var pyBrackets = strings.NewReplacer("(", " ", ")", " ")
 
-// readPyImport reads one import statement: import a.b as c, d or from .a import b as c, (d, e).
-func readPyImport(text string) []scope {
+// readPyImport reads one import statement, at most room of the names it imports: import a.b as c, d or
+// from .a import b as c, (d, e).
+func readPyImport(text string, room int) []scope {
 	text = strings.TrimSpace(strings.SplitN(text, "#", 2)[0])
 	text = strings.TrimSuffix(strings.TrimSpace(strings.Split(text, ";")[0]), "\\")
 	list := func(s string) [][2]string {
 		var out [][2]string
-		for _, part := range strings.Split(pyBrackets.Replace(s), ",") {
+		for part := range strings.SplitSeq(pyBrackets.Replace(s), ",") {
+			if len(out) == room {
+				break
+			}
 			f := strings.Fields(part)
 			switch {
 			case len(f) == 1:
