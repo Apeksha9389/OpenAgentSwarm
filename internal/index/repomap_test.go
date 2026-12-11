@@ -6,7 +6,7 @@ import (
 )
 
 func TestCredits(t *testing.T) {
-	raw := []byte("\x01new\x00\nb.lean\x00\x01mid\x00\na\"b.lean\x00plain.lean\x00\x01old\x00\nb.lean\x00")
+	raw := []byte("\x00new\x00\nb.lean\x00\x00mid\x00\na\"b.lean\x00plain.lean\x00\x00empty\x00\x00old\x00\nb.lean\x00")
 	got := credits(raw, map[string]credit{"new": {"t-new", "alice"}, "mid": {"t-mid", "bob"}, "old": {"t-old", "carol"}})
 	want := map[string]credit{"b.lean": {"t-new", "alice"}, `a"b.lean`: {"t-mid", "bob"}, "plain.lean": {"t-mid", "bob"}}
 	if !reflect.DeepEqual(got, want) {

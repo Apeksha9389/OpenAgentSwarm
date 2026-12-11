@@ -491,6 +491,11 @@ func (c *codeReader) numstat(ctx context.Context, mirror, base, head string) ([]
 	if err != nil {
 		return nil, err
 	}
+	return parseNumstat(out), nil
+}
+
+// parseNumstat reads `git diff --numstat -z --no-renames`: each file's lines added and removed, or that it is binary.
+func parseNumstat(out []byte) []FileStat {
 	files := []FileStat{}
 	for _, rec := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
 		f := strings.SplitN(rec, "\t", 3)
@@ -506,7 +511,7 @@ func (c *codeReader) numstat(ctx context.Context, mirror, base, head string) ([]
 		}
 		files = append(files, s)
 	}
-	return files, nil
+	return files
 }
 
 // fillChange reads a task's change from the mirror: the files it touched and its commits.
