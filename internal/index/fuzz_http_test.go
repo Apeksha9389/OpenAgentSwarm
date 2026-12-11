@@ -335,8 +335,8 @@ func FuzzIndexHTTP(f *testing.F) {
 			}
 			return own + a
 		}
-		own := map[string]string{"id": r.id, "task": r.task, "member": "alice", "proposal": r.proposal, "repo": "lib",
-			"sha": r.head}
+		own := map[string]string{"id": r.id, "task": r.task, "member": "alice", "agent": "alice", "proposal": r.proposal,
+			"repo": "lib", "sha": r.head}
 		var p strings.Builder
 		for _, part := range strings.Split(rt.path, "/") {
 			if part != "" {
