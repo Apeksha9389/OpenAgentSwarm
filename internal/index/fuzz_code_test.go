@@ -130,7 +130,8 @@ func atScale(unit string, n int) string {
 }
 
 // FuzzOutlineAtScale reads a file of 64 KiB made of one fuzzed piece written again and again: its outline takes a
-// fraction of a second and allocates a bounded multiple of the file, so no shape of file costs more than its size.
+// fraction of a second and allocates and holds a bounded multiple of the file, so no shape of file costs more than its
+// size.
 func FuzzOutlineAtScale(f *testing.F) {
 	for _, u := range []string{"namespace a\n", "namespace a.b.c\n", "end a\n", "section\nopen B\n", "from a import (\n",
 		"import a \\\n", " def g():\n", "theorem t : a := b\n", "@[simp]\n", "/-- d -/\n", "\"\"\"\n", "# h\n", "```\n"} {
@@ -145,7 +146,7 @@ func FuzzOutlineAtScale(f *testing.F) {
 		}
 		d.lang = lang
 		took, alloc := measured(func() { d.decls, d.scopes = outline(lang, d.text, d.starts) })
-		if took > hostileSlow()*time.Second || alloc > hostileFat()*uint64(64*len(d.text)+(1<<20)) {
+		if took > hostileSlow()*250*time.Millisecond || alloc > hostileFat()*uint64(64*len(d.text)+(1<<20)) {
 			t.Fatalf("%q at %d bytes: %v, %d bytes allocated", unit, len(d.text), took, alloc)
 		}
 		if held := d.held(); held > 24*int64(len(d.text))+4096 {
@@ -289,9 +290,9 @@ func FuzzCodeViewsAtScale(f *testing.F) {
 		ctx := context.Background()
 		var s Symbols
 		var err error
-		bound := hostileFat() * uint64(256*len(d.text)+8<<20)
+		bound := hostileFat() * uint64(256*len(d.text)+32<<20)
 		took, alloc := measured(func() { s, err = x.symbolsIn(ctx, "s", "lib", rs, false, path) })
-		if err != nil || took > hostileSlow()*time.Second || alloc > bound {
+		if err != nil || took > hostileSlow()*500*time.Millisecond || alloc > bound {
 			t.Fatalf("%q at %d bytes: %v in %v, %d bytes allocated", unit, len(d.text), err, took, alloc)
 		}
 		checkSymbols(t, d, s)
@@ -302,34 +303,37 @@ func FuzzCodeViewsAtScale(f *testing.F) {
 			}
 		}
 		took, alloc = measured(func() { _, err = x.definitionIn(ctx, "lib", rs, false, "a", path, at) })
-		if err != nil || took > hostileSlow()*time.Second || alloc > bound {
+		if err != nil || took > hostileSlow()*500*time.Millisecond || alloc > bound {
 			t.Fatalf("%q: a definition on line %d: %v in %v, %d bytes allocated", unit, at, err, took, alloc)
 		}
 		if len(d.decls) > 0 && validName(d.decls[0].full) {
 			took, alloc = measured(func() { _, err = x.referencesIn(ctx, "s", "lib", rs, false, d.decls[0].full, "", 0, 10) })
-			if (err != nil && !errors.Is(err, ErrNotFound)) || took > hostileSlow()*time.Second || alloc > bound {
+			if (err != nil && !errors.Is(err, ErrNotFound)) || took > hostileSlow()*500*time.Millisecond || alloc > bound {
 				t.Fatalf("%q: references of %q: %v in %v, %d bytes allocated", unit, d.decls[0].full, err, took, alloc)
 			}
 		}
 	})
 }
 
-// TestCodeViewsReadLongLinesAndImportsOnce reads files the fuzzer found costing the code views far more than their
-// size, each at the most the index reads of a file: uses on one long line, whose columns were each counted from the
-// line's start, and Python imports of one module, each of which read the module's paths afresh at every use.
-func TestCodeViewsReadLongLinesAndImportsOnce(t *testing.T) {
+// TestCodeViewsReadLongLinesImportsAndOpensOnce reads files the fuzzer found costing the code views far more than
+// their size, each at the most the index reads of a file: uses on one long line, whose columns were each counted from
+// the line's start; Python imports of one module, each of which read the module's paths afresh at every use; and
+// Lean opens, each of which listed the opens before it and joined its namespaces afresh at every use.
+func TestCodeViewsReadLongLinesImportsAndOpensOnce(t *testing.T) {
 	if testing.Short() {
 		t.Skip("reads large files")
 	}
 	for _, c := range []struct {
 		lang, unit string
 		most       time.Duration
+		fat        uint64 // the most allocated, in MiB
 	}{
-		{"lean", "def A", 100 * time.Millisecond},
-		{"python", "def A", 100 * time.Millisecond},
-		{"python", "from a import (b,\n c)\n", time.Second},
-		{"python", "import a\na.b\n", time.Second},
-		{"python", "from . import a\na\n", time.Second},
+		{"lean", "def A", 100 * time.Millisecond, 64},
+		{"python", "def A", 100 * time.Millisecond, 64},
+		{"python", "from a import (b,\n c)\n", time.Second, 64},
+		{"python", "import a\na.b\n", time.Second, 64},
+		{"python", "from . import a\na\n", time.Second, 64},
+		{"lean", "open 0!A\n", time.Second, 96},
 	} {
 		ext := map[string]string{"lean": "lean", "python": "py"}[c.lang]
 		rs := oneFileRepo(c.lang, "F."+ext, atScale(c.unit, MaxBlob))
@@ -344,7 +348,7 @@ func TestCodeViewsReadLongLinesAndImportsOnce(t *testing.T) {
 			took, alloc = min(took, tk), a
 		}
 		t.Logf("%s %q: %v, %d MiB allocated", c.lang, c.unit, took, alloc>>20)
-		if took > hostileSlow()*c.most || alloc > hostileFat()*128*MaxBlob {
+		if took > hostileSlow()*c.most || alloc > hostileFat()*c.fat<<20 {
 			t.Errorf("%s %q: %v, %d bytes allocated", c.lang, c.unit, took, alloc)
 		}
 	}

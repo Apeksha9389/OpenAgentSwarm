@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"iter"
 	"net/http"
 	"path"
 	"slices"
@@ -300,9 +301,10 @@ type intelFile struct {
 	memo   map[string]*resolved
 	mods   map[string][]int32 // the Python files each module an import names means, read once
 	ctxs   map[[2]int]leanCtx
-	cuts   []int              // the lines where a scope starts or stops holding, from which names read anew
-	opens  []int32            // the file's opens, as its scopes number them
-	vars   map[string][]int32 // the variables that bind each name, likewise
+	cuts   []int               // the lines where a scope starts or stops holding, from which names read anew
+	opens  []int32             // the file's opens, as its scopes number them
+	spaces map[*scope][]string // the namespaces each open may name, read once
+	vars   map[string][]int32  // the variables that bind each name, likewise
 }
 
 func (rs *repoSearch) file(di int32, m *meter) *intelFile {
@@ -558,7 +560,7 @@ func (f *intelFile) isVar(c leanCtx, name string) bool {
 }
 
 // opensAt are the opens a context reads names through, in the order they are written.
-func (f *intelFile) opensAt(c leanCtx) []*scope {
+func (f *intelFile) opensAt(c leanCtx) iter.Seq[*scope] {
 	if f.opens == nil {
 		f.opens = []int32{}
 		for i := range f.d.scopes {
@@ -567,22 +569,25 @@ func (f *intelFile) opensAt(c leanCtx) []*scope {
 			}
 		}
 	}
-	var out []*scope
-	for _, i := range f.opens {
-		o := &f.d.scopes[i]
-		if o.line >= c.line || !f.m.spend(1) {
-			break
-		}
-		if holds(o, c.line) {
-			out = append(out, o)
+	return func(yield func(*scope) bool) {
+		for _, i := range f.opens {
+			o := &f.d.scopes[i]
+			if o.line >= c.line || !f.m.spend(1) {
+				return
+			}
+			if holds(o, c.line) && !yield(o) {
+				return
+			}
 		}
 	}
-	return out
 }
 
 // openSpaces are the namespaces an open may name: the name as written read from each namespace around it, the
-// innermost first, then from the root.
+// innermost first, then from the root. Each open's are read once.
 func (f *intelFile) openSpaces(o *scope) []string {
+	if out, ok := f.spaces[o]; ok {
+		return out
+	}
 	var out []string
 	if o.ns != "" {
 		parts := strings.Split(o.ns, ".")
@@ -591,7 +596,12 @@ func (f *intelFile) openSpaces(o *scope) []string {
 			out = append(out, strings.Join(parts[:i], ".")+"."+o.name)
 		}
 	}
-	return append(out, strings.TrimPrefix(o.name, "_root_."))
+	out = append(out, strings.TrimPrefix(o.name, "_root_."))
+	if f.spaces == nil {
+		f.spaces = map[*scope][]string{}
+	}
+	f.spaces[o] = out
+	return out
 }
 
 // lookupLean finds what a name means in Lean's order: the namespaces around it, innermost first, every one that
@@ -610,7 +620,7 @@ func (f *intelFile) lookupLean(id string, c leanCtx, root bool) []symRef {
 	found = append(found, f.declsFull(id, atomic)...)
 	if !root {
 		first := nameParts(id)[0].text
-		for _, o := range f.opensAt(c) {
+		for o := range f.opensAt(c) {
 			if !f.m.spend(len(o.names)) {
 				break
 			}

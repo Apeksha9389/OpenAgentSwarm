@@ -243,6 +243,10 @@ func leanOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 				continue
 			}
 			lead = 0
+			if w, _, _ := strings.Cut(l, " "); len(scopes) >= maxScopes &&
+				(w == "open" || w == "import" || w == "variable" || w == "variables") {
+				continue // past maxScopes, a command that only adds scopes is passed over unread
+			}
 			f := strings.Fields(l)
 			switch {
 			case f[0] == "namespace" && len(f) > 1:
@@ -303,7 +307,7 @@ func leanOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 				}
 			case f[0] == "open":
 				ns, _ := inner()
-				for _, o := range readOpen(f[1:]) {
+				for _, o := range readOpen(f[1:], maxScopes-len(scopes)) {
 					o.line, o.ns = k+1, ns
 					add(o)
 				}
@@ -381,12 +385,12 @@ func leanName(rest string) (string, int) {
 	return clip(name, 200), at
 }
 
-// readOpen reads what an open command's words open: each namespace it names, with the names its parentheses take,
-// or those hiding leaves out or renaming renames. open scoped opens no names, and a trailing in holds for the command
-// after it alone.
-func readOpen(words []string) []scope {
+// readOpen reads what an open command's words open, at most room namespaces: each namespace it names, with the names
+// its parentheses take, or those hiding leaves out or renaming renames. open scoped opens no names, and a trailing in
+// holds for the command after it alone.
+func readOpen(words []string, room int) []scope {
 	if len(words) > 0 && words[len(words)-1] == "in" {
-		out := readOpen(words[:len(words)-1])
+		out := readOpen(words[:len(words)-1], room)
 		for i := range out {
 			out[i].in = true
 		}
@@ -412,19 +416,21 @@ func readOpen(words []string) []scope {
 				}
 			}
 			var out []scope
-			for _, w := range words[:i-1] {
+			for _, w := range words[:min(i-1, room)] {
 				out = append(out, scope{kind: scopeOpen, name: w})
 			}
-			return append(out, o)
+			if len(out) < room {
+				out = append(out, o)
+			}
+			return out
 		}
 	}
 	var out []scope
 	for _, w := range words {
-		if !strings.HasPrefix(w, "--") {
-			out = append(out, scope{kind: scopeOpen, name: w})
-			continue
+		if strings.HasPrefix(w, "--") || len(out) == room {
+			break
 		}
-		break
+		out = append(out, scope{kind: scopeOpen, name: w})
 	}
 	return out
 }
