@@ -328,3 +328,80 @@ func TestGitOutputsKeepHostilePaths(t *testing.T) {
 		t.Errorf("the tree lists %d entries: %+v", len(fe), fe)
 	}
 }
+
+// FuzzPaths reads any path as the code views and the search take one: a path they take has no empty, . or .. part,
+// no NUL or newline, reads the same a second time, and is what was asked without its outer slashes.
+func FuzzPaths(f *testing.F) {
+	for _, p := range []string{"", "/", "a/b.lean", "/a/b/", "a//b", "./a", "a/..", "..", "a\x00b", "a\nb", "ünï/файл",
+		strings.Repeat("a/", 600), "\xff/\xfe", ". /. .", "a/./b", "%2e%2e/x"} {
+		f.Add(p)
+	}
+	f.Fuzz(func(t *testing.T, p string) {
+		c, ok := cleanPath(p)
+		trimmed := strings.Trim(p, "/")
+		if !ok {
+			if c != "" {
+				t.Fatalf("%q refused as %q", p, c)
+			}
+			bad := len(trimmed) > 1024 || strings.ContainsAny(trimmed, "\x00\n")
+			for _, part := range strings.Split(trimmed, "/") {
+				bad = bad || part == "" || part == "." || part == ".."
+			}
+			if !bad {
+				t.Fatalf("%q refused", p)
+			}
+			return
+		}
+		if c != trimmed || strings.ContainsAny(c, "\x00\n") || len(c) > 1024 {
+			t.Fatalf("%q taken as %q", p, c)
+		}
+		for _, part := range strings.Split(c, "/") {
+			if c != "" && (part == "" || part == "." || part == "..") {
+				t.Fatalf("%q taken as %q, with a part %q", p, c, part)
+			}
+		}
+		if again, ok := cleanPath(c); !ok || again != c {
+			t.Fatalf("%q taken as %q, then %q %v", p, c, again, ok)
+		}
+		if ip, err := cleanIntelPath(p); (err == nil) != (c != "") || (err == nil && ip != c) {
+			t.Fatalf("%q: the code views take %q %v", p, ip, err)
+		}
+	})
+}
+
+// FuzzSince replays what a stream's client missed: only events after the one it last saw, at most n, in order, and
+// a gap exactly when it missed more than it is sent.
+func FuzzSince(f *testing.F) {
+	f.Add(int64(10), int64(5), int64(3), 4, uint8(20))
+	f.Add(int64(0), int64(-1), int64(1<<62), 200, uint8(3))
+	f.Add(int64(9223372036854775807), int64(9223372036854775807), int64(9223372036854775807), 1, uint8(1))
+	f.Fuzz(func(t *testing.T, first, after, droppedTo int64, n int, count uint8) {
+		if n < 1 || n > 1000 || droppedTo < 0 || after < -1 || first < droppedTo || first > 1<<62 {
+			return
+		}
+		var events []Event
+		for i := range int64(count) {
+			events = append(events, Event{Index: first + 2*i})
+		}
+		out, gap := since(events, droppedTo, after, n)
+		missed := 0
+		for _, e := range events {
+			if e.Index > after {
+				missed++
+			}
+		}
+		if len(out) != min(missed, n) {
+			t.Fatalf("%d sent of %d missed, at most %d", len(out), missed, n)
+		}
+		for i, e := range out {
+			if e.Index <= after || (i > 0 && out[i-1].Index >= e.Index) {
+				t.Fatalf("events %v after %d", out, after)
+			}
+		}
+		// Every event before droppedTo is gone: the client missed one it isn't sent when any lies between.
+		lost := after < droppedTo-1
+		if gap != (lost || missed > n) {
+			t.Fatalf("after %d, dropped to %d, %d missed of %d sent: gap %v", after, droppedTo, missed, len(out), gap)
+		}
+	})
+}

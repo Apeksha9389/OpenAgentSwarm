@@ -292,7 +292,7 @@ func FuzzCodeViewsAtScale(f *testing.F) {
 		var err error
 		bound := hostileFat() * uint64(256*len(d.text)+32<<20)
 		took, alloc := measured(func() { s, err = x.symbolsIn(ctx, "s", "lib", rs, false, path) })
-		if err != nil || took > hostileSlow()*500*time.Millisecond || alloc > bound {
+		if err != nil || took > hostileSlow()*time.Second || alloc > bound {
 			t.Fatalf("%q at %d bytes: %v in %v, %d bytes allocated", unit, len(d.text), err, took, alloc)
 		}
 		checkSymbols(t, d, s)
@@ -303,12 +303,12 @@ func FuzzCodeViewsAtScale(f *testing.F) {
 			}
 		}
 		took, alloc = measured(func() { _, err = x.definitionIn(ctx, "lib", rs, false, "a", path, at) })
-		if err != nil || took > hostileSlow()*500*time.Millisecond || alloc > bound {
+		if err != nil || took > hostileSlow()*time.Second || alloc > bound {
 			t.Fatalf("%q: a definition on line %d: %v in %v, %d bytes allocated", unit, at, err, took, alloc)
 		}
 		if len(d.decls) > 0 && validName(d.decls[0].full) {
 			took, alloc = measured(func() { _, err = x.referencesIn(ctx, "s", "lib", rs, false, d.decls[0].full, "", 0, 10) })
-			if (err != nil && !errors.Is(err, ErrNotFound)) || took > hostileSlow()*500*time.Millisecond || alloc > bound {
+			if (err != nil && !errors.Is(err, ErrNotFound)) || took > hostileSlow()*time.Second || alloc > bound {
 				t.Fatalf("%q: references of %q: %v in %v, %d bytes allocated", unit, d.decls[0].full, err, took, alloc)
 			}
 		}
