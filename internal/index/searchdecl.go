@@ -519,16 +519,27 @@ func pyOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 			if k <= continued {
 				continue // a line of the import above, which Python reads as part of it
 			}
-			// Its brackets and backslashes carry it on, up to a comment or a ; that ends what readPyImport reads.
-			text, open, last := []byte(body), strings.Count(body, "(")-strings.Count(body, ")"), body
+			// Its brackets and backslashes carry it on, up to a comment or a ; that ends what readPyImport reads. Past
+			// maxScopes, its lines are passed over unread.
+			full := len(scopes) >= maxScopes
+			var text []byte
+			if !full {
+				text = []byte(body)
+			}
+			open, last := strings.Count(body, "(")-strings.Count(body, ")"), body
 			for j := k + 1; j < n && !strings.ContainsAny(last, "#;") && (open > 0 || strings.HasSuffix(last, "\\")); j++ {
 				next, _ := line(j)
-				if text[len(text)-1] == '\\' {
-					text = text[:len(text)-1]
+				if !full {
+					if text[len(text)-1] == '\\' {
+						text = text[:len(text)-1]
+					}
+					text = append(append(text, ' '), next...)
 				}
-				text = append(append(text, ' '), next...)
 				open += strings.Count(next, "(") - strings.Count(next, ")")
 				last, continued = next, j
+			}
+			if full {
+				continue
 			}
 			for _, s := range readPyImport(string(text)) {
 				if len(scopes) >= maxScopes {
@@ -611,13 +622,15 @@ func pyTripleAfter(l, quote string) string {
 	return quote
 }
 
+var pyBrackets = strings.NewReplacer("(", " ", ")", " ")
+
 // readPyImport reads one import statement: import a.b as c, d or from .a import b as c, (d, e).
 func readPyImport(text string) []scope {
 	text = strings.TrimSpace(strings.SplitN(text, "#", 2)[0])
 	text = strings.TrimSuffix(strings.TrimSpace(strings.Split(text, ";")[0]), "\\")
 	list := func(s string) [][2]string {
 		var out [][2]string
-		for _, part := range strings.Split(strings.NewReplacer("(", " ", ")", " ").Replace(s), ",") {
+		for _, part := range strings.Split(pyBrackets.Replace(s), ",") {
 			f := strings.Fields(part)
 			switch {
 			case len(f) == 1:
