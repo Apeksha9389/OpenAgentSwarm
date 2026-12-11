@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -300,8 +301,8 @@ func routeStatuses(rt route) map[int]bool {
 }
 
 // FuzzIndexHTTP asks every route of the index anything: its path's parts the rig's own or fuzzed, its query fuzzed
-// and its own parameters given fuzzed values. Every answer comes within seconds, with a status its route documents
-// and never 500, as JSON when it is 200.
+// and its own parameters given fuzzed values. Every answer comes within seconds and 256 MiB, with a status its route
+// documents and never 500, as JSON when it is 200.
 func FuzzIndexHTTP(f *testing.F) {
 	if testing.Short() {
 		f.Skip("builds a swarm")
@@ -372,12 +373,16 @@ func FuzzIndexHTTP(f *testing.F) {
 		}
 		req.Header.Set("Last-Event-ID", a)
 		rec := httptest.NewRecorder()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
 		began := time.Now()
 		r.h.ServeHTTP(rec, req)
 		took := time.Since(began)
+		runtime.ReadMemStats(&after)
 		what := fmt.Sprintf("GET %s (%s)", req.URL.RequestURI(), rt.path)
-		if took > limit {
-			t.Fatalf("%s took %v", what, took)
+		// What the process allocated meanwhile, the rig's host, bridges and index included: a bound on the request's.
+		if alloc := after.TotalAlloc - before.TotalAlloc; took > limit || !allocWithin(alloc, 256<<20) {
+			t.Fatalf("%s took %v, %d bytes allocated", what, took, alloc)
 		}
 		if !routeStatuses(rt)[rec.Code] {
 			t.Fatalf("%s: %d, which its route doesn't document: %.300s", what, rec.Code, rec.Body.String())
