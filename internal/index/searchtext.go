@@ -34,15 +34,16 @@ func foldRune(dst []byte, r rune) []byte {
 	return utf8.AppendRune(dst, unicode.ToLower(r))
 }
 
-// folded is a text as matching reads it, with where its offsets part from the original's: after each character whose
-// folded form is longer or shorter than it (ő folds to o), the offset in each. Between two such points the texts run
-// byte for byte, so most text, Lean's symbols included, needs none.
+// folded is a text as matching reads it, with where its offsets part from the original's: each character whose folded
+// form is longer or shorter than it (ő folds to o) or is several characters (ß folds to ss), where it starts and ends
+// in each. Between two such characters the texts run byte for byte, so most text, Lean's symbols included, needs none.
 type folded struct {
 	b     []byte
 	marks []shift
 }
 
-type shift struct{ at, orig int }
+// shift is a character the fold changes: b[from:at] is its fold, and the original's [ofrom:orig) the character.
+type shift struct{ from, at, ofrom, orig int }
 
 // fold folds s into f's buffers, which it reuses. Invalid UTF-8 folds to U+FFFD.
 func (f *folded) fold(s string) {
@@ -62,10 +63,10 @@ func (f *folded) fold(s string) {
 		r, n := utf8.DecodeRuneInString(s[i:])
 		before := len(f.b)
 		f.b = foldRune(f.b, r)
-		i += n
-		if len(f.b)-before != n {
-			f.marks = append(f.marks, shift{len(f.b), i})
+		if len(f.b)-before != n || (r >= 0xC0 && r < 0x180 && len(latinBase[r-0xC0]) > 1) {
+			f.marks = append(f.marks, shift{before, len(f.b), i, i + n})
 		}
+		i += n
 	}
 }
 
@@ -77,9 +78,27 @@ func asciiRun(s string, i int) int {
 	return i
 }
 
-// at is where offset i of the folded text falls in the original.
+// at is where offset i of the folded text falls in the original: inside the fold of a character that folds to
+// several, at the character's start, so a match there starts at a whole character.
 func (f *folded) at(i int) int {
-	k := sort.Search(len(f.marks), func(k int) bool { return f.marks[k].at > i }) - 1
+	k := sort.Search(len(f.marks), func(k int) bool { return f.marks[k].at > i })
+	if k < len(f.marks) && f.marks[k].from < i {
+		return f.marks[k].ofrom
+	}
+	return f.shifted(k-1, i)
+}
+
+// end is at for where a match ends: inside the fold of a character that folds to several, at the character's end.
+func (f *folded) end(j int) int {
+	k := sort.Search(len(f.marks), func(k int) bool { return f.marks[k].at > j })
+	if k < len(f.marks) && f.marks[k].from < j {
+		return f.marks[k].orig
+	}
+	return f.shifted(k-1, j)
+}
+
+// shifted is offset i of the folded text, at or past mark k's character, in the original.
+func (f *folded) shifted(k, i int) int {
 	if k < 0 {
 		return i
 	}
@@ -97,7 +116,7 @@ func (f *folded) from(o int) int {
 
 // orig maps a range of the folded text back to the original's bytes.
 func (f *folded) orig(s string, i, j int) (int, int) {
-	return f.at(i), min(f.at(j), len(s))
+	return f.at(i), min(f.end(j), len(s))
 }
 
 // foldString is s folded, for a query.

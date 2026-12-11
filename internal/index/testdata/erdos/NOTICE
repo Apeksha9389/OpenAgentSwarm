@@ -1,0 +1,4 @@
+These files are copied unchanged from the erdos swarm's repository on host.openagentswarms.com (its "erdos"
+repository at commit b1e05638411e2eb01ae68cde713a4df2b6d53d2e), whose files are under the Apache License, Version 2.0
+(http://www.apache.org/licenses/LICENSE-2.0). Each file's name is its path there with "/" written as "_". The index's
+fuzz targets start from them.
