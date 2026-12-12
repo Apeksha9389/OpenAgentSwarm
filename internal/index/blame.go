@@ -856,7 +856,7 @@ func (x *Index) refreshOwners() {
 		if t.b == nil {
 			continue
 		}
-		for name, r := range t.b.State().Repos {
+		for name, r := range t.b.Shared().Repos {
 			if r.Head != "" {
 				list = append(list, want{id, name})
 			}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -376,5 +378,27 @@ func TestSymbolsShareOneRead(t *testing.T) {
 	}
 	if err := <-done; !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("the request that gave up: %v", err)
+	}
+}
+
+// TestViewsShareTheReplicasState: every view reads a swarm's state from its bridge's shared copy, made once per change
+// (bridge.Shared). State copies the whole replica through JSON, 45 MB of allocations for erdos's 1,400 tasks, and the
+// views took one per read, two or three for a code view: a crawl of erdos's pages allocated 200 GB and held the heap
+// near 570 MB beside the 230 MB it keeps.
+func TestViewsShareTheReplicasState(t *testing.T) {
+	files, _ := filepath.Glob("*.go")
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if strings.Contains(line, ".State()") {
+				t.Errorf("%s:%d copies a replica's state for a read: %s", name, i+1, strings.TrimSpace(line))
+			}
+		}
 	}
 }

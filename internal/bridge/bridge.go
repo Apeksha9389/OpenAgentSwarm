@@ -463,6 +463,13 @@ type Bridge struct {
 	changed     chan struct{}
 	lastEvent   time.Time
 
+	// shared is the copy of st that Shared hands every caller, copied again only once st changes: sharedOf, sharedAt
+	// and sharedN are the state, the change signal and the entry count it was copied at. Guarded by mu.
+	shared   *state.State
+	sharedOf *state.State
+	sharedAt chan struct{}
+	sharedN  int64
+
 	sendMu       sync.Mutex
 	catchMu      sync.Mutex
 	rotMu        sync.Mutex    // one key rotation step at a time
@@ -2752,6 +2759,20 @@ func (b *Bridge) State() *state.State {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.st.Clone()
+}
+
+// Shared is the replica's state as State gives it, but one copy that every caller shares until the replica next
+// changes, rather than a copy per call: a copy costs several times the state's JSON in allocations (45 MB for a
+// swarm of 1,400 tasks), which a reader taking one per request, as the index's views did, turns into a heap that
+// grows with its traffic. Callers must not change what it returns, and may keep it as long as they like: the replica
+// never changes it either.
+func (b *Bridge) Shared() *state.State {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.shared == nil || b.sharedOf != b.st || b.sharedAt != b.changed || b.sharedN != b.entries.len() {
+		b.shared, b.sharedOf, b.sharedAt, b.sharedN = b.st.Clone(), b.st, b.changed, b.entries.len()
+	}
+	return b.shared
 }
 
 func (b *Bridge) Task(id string) (*state.Task, bool) {

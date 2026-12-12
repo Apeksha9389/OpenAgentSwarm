@@ -252,7 +252,7 @@ func (c *codeReader) resolve(ctx context.Context, r repoRef, ref string) (string
 	return full, nil
 }
 
-// state is a followed swarm's state, or nil.
+// state is a followed swarm's state, or nil: the replica's shared copy, which no caller may change.
 func (x *Index) state(id string) *state.State {
 	x.mu.Lock()
 	t := x.swarms[id]
@@ -260,7 +260,7 @@ func (x *Index) state(id string) *state.State {
 	if t == nil || t.b == nil {
 		return nil
 	}
-	return t.b.State()
+	return t.b.Shared()
 }
 
 // repo finds a followed swarm's repository.
@@ -271,7 +271,7 @@ func (x *Index) repo(id, name string) (repoRef, bool) {
 	if t == nil || t.b == nil {
 		return repoRef{}, false
 	}
-	r := t.b.State().Repos[name]
+	r := t.b.Shared().Repos[name]
 	if r == nil {
 		return repoRef{}, false
 	}

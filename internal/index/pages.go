@@ -488,7 +488,8 @@ func (x *Index) Discussion(id string, n int, all bool, before int64) ([]Post, bo
 
 // read gives f a followed swarm's state, read outside the index's lock, and its scanned log, under the lock: f copies
 // what it needs from the log and reports whether the swarm has what was asked for, and the caller works from the
-// copies after, so one view never holds up the others.
+// copies after, so one view never holds up the others. The state is the replica's shared copy (bridge.Shared), which
+// neither f nor the caller may change.
 func (x *Index) read(id string, f func(t *tracked, l *threadLog, st *state.State) bool) (*state.State, bool) {
 	x.mu.Lock()
 	t := x.swarms[id]
@@ -499,7 +500,7 @@ func (x *Index) read(id string, f func(t *tracked, l *threadLog, st *state.State
 	t.scan()
 	b := t.b
 	x.mu.Unlock()
-	st := b.State()
+	st := b.Shared()
 	if st.SwarmID == "" {
 		return nil, false
 	}

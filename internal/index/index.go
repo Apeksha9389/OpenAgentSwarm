@@ -314,7 +314,7 @@ func (x *Index) refresh(ctx context.Context) {
 		sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		t.b.CheckStandbys(sctx)
 		cancel()
-		st := t.b.State()
+		st := t.b.Shared()
 		if len(st.Repos) == 0 {
 			continue
 		}
@@ -695,7 +695,7 @@ func (t snap) summary(now uint64) Summary {
 	if t.b == nil {
 		return s
 	}
-	st := t.b.State()
+	st := t.b.Shared()
 	if st.SwarmID == "" {
 		return s
 	}
@@ -761,7 +761,7 @@ func (t *tracked) scan() {
 	if t.b == nil || t.b.EntryCount() <= t.scanned {
 		return
 	}
-	st := t.b.State()
+	st := t.b.Shared()
 	for t.scanned < st.Entries {
 		entries := t.b.Entries(t.scanned, int(min(500, st.Entries-t.scanned)))
 		if len(entries) == 0 {
@@ -930,7 +930,7 @@ func (t snap) detail(now uint64) Detail {
 	if t.b == nil {
 		return d
 	}
-	st := t.b.State()
+	st := t.b.Shared()
 	l := t.log
 	if l == nil {
 		l = &threadLog{}
