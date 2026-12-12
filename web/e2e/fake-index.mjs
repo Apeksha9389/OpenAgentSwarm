@@ -40,7 +40,10 @@
  * owners 404 and its description lists neither. Under /partial/v1 it is a current index too loaded to answer all of a
  * page's reads: the directory, each swarm's detail, its tasks and its files answer, the reads PARTIAL names answer
  * 503, and those PARTIAL_LATE names answer once the site has stopped waiting; the swarms' host under /partial/_host
- * answers 503 to everything. Point a site at http://127.0.0.1:<port>/503, /old, /noblame or /partial to see one.
+ * answers 503 to everything. Under /restart/v1 it is a current index that GET /_restart?loading=1 starts again: until
+ * /_restart?loading=0, it loads the swarms it follows, answering the directory and every read of a swarm 503 with
+ * Retry-After, and saying so in its health, as the index does after a restart. Point a site at
+ * http://127.0.0.1:<port>/503, /old, /noblame, /partial or /restart to see one.
  * GET /_count says how many requests reached it, by endpoint; --tick <ms> gives big a new event that often, for a load
  * test (scripts/load.mjs) or to watch a page follow it. --scale (or FAKE_INDEX_SCALE=1) adds huge, a swarm ten times
  * erdos (e2e/fake-scale.mjs), whose 60,000-entry log is kept under .e2e/scale/ between runs.
@@ -994,6 +997,11 @@ export const UNREAD = { swarm: "big", member: "co-agent-41", task: "t-2c9cddf82a
  * swarm's activity, talk, timeline, search, members, proposals, pending changes and repository maps and histories. */
 export const PARTIAL = /^\/v1\/(stats|events|hosts|swarms\/[^/]+\/(activity|stream|discussion|timeline|search|symbols|definition|references|members\/.+|proposals\/.+|tasks\/[^/]+\/diff|repos\/[^/]+\/(map|paths|log|blame|owners)))$/;
 
+/** What an index answers 503 to while it loads the swarms it follows after it starts (internal/index: gatedPath): the
+ * directory, the counts and feeds across swarms, an agent's swarms, and every read of a swarm. */
+export const LOADING = /^\/v1\/(swarms|stats|events|lookup|swarms\/.+|agents\/.+)$/;
+const LOADING_TEXT = "the index is loading the swarms it follows, as it does after it starts; try again shortly";
+
 /** What that index answers under /partial only after the site has stopped waiting for a read (lib/api.ts, 3.5 s): an
  * agent id's swarms, as a production index did for the first render of an agent across swarms after a deploy. */
 export const PARTIAL_LATE = { path: /^\/partial\/v1\/agents\/[^/]+$/, ms: 4500 };
@@ -1177,13 +1185,18 @@ export function answer(data, url) {
   const u = new URL(url, "http://index");
   let path = u.pathname;
   let mode = "current";
-  for (const m of ["503", "old", "noblame", "partial"]) {
+  for (const m of ["503", "old", "noblame", "partial", "restart"]) {
     if (path.startsWith(`/${m}/`)) {
       mode = m;
       path = path.slice(m.length + 1);
     }
   }
   if (mode === "503") return [503, "the index is still starting"];
+  if (mode === "restart" && data.restarting) {
+    const loading = { "Retry-After": "10", "Cache-Control": "no-store" };
+    if (path === "/v1/healthz") return [200, { ok: "yes", ready: false, loading: data.swarms.filter((x) => x.summary.followed).length }];
+    if (path === "/v1/readyz" || LOADING.test(path)) return [503, LOADING_TEXT, loading];
+  }
   if (mode === "partial" && PARTIAL.test(path)) return [503, "the index couldn't read this in time"];
   if (mode === "old" && !CORE.test(path)) return [404, "404 page not found"];
   if (mode === "noblame" && PROVENANCE.test(path)) return [404, "404 page not found"];
@@ -1195,7 +1208,7 @@ export function answer(data, url) {
 function route(data, path, q) {
   const limit = Math.min(Number(q.get("limit")) > 0 ? Number(q.get("limit")) : 50, 500);
   const json = (v) => (v === undefined ? [404, "not in this index"] : [200, v]);
-  if (path === "/v1/healthz") return [200, { ok: "yes" }];
+  if (path === "/v1/healthz" || path === "/v1/readyz") return [200, { ok: "yes", ready: true, loading: 0 }];
   if (path === "/v1/openapi.json") return [200, DESCRIBED];
   if (path === "/v1/stats") return [200, data.stats];
   if (path === "/v1/swarms") return [200, data.swarms.map((s) => s.summary)];
@@ -1679,6 +1692,12 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
     if (dated) res.setHeader("Date", dated);
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405).end();
+      return;
+    }
+    if (req.url?.startsWith("/_restart")) {
+      // Under /restart, the index starts again (loading=1) or has loaded what it follows (loading=0).
+      data.restarting = new URL(req.url, "http://index").searchParams.get("loading") === "1";
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify({ loading: data.restarting }));
       return;
     }
     if (req.url?.startsWith("/_count")) {

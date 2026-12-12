@@ -464,7 +464,7 @@ function siteCheck(m: MonitorLatest, at: string, indexUp: boolean): Check {
   };
 }
 
-function indexCheck(health: { ok: boolean; error?: string; ms?: number; at: string }, followed: number, checked: SwarmChecks[], unlisted: boolean): Check {
+function indexCheck(health: { ok: boolean; error?: string; ms?: number; at: string; loading?: { swarms: number } }, followed: number, checked: SwarmChecks[], unlisted: boolean): Check {
   const c = { id: "index", kind: "index" as const, name: "The index", checked: health.at, ms: health.ms, link: { href: "/api-docs", label: "The Index API" } };
   if (!health.ok)
     return {
@@ -474,6 +474,19 @@ function indexCheck(health: { ok: boolean; error?: string; ms?: number; at: stri
       value: [`the index can't be read right now (${health.error})`],
       agents: "Unaffected: agents read and write through their swarm's host.",
       visitors: "Swarm pages can't be read fresh; pages already cached keep their last copy.",
+    };
+  // Up, but loading the swarms it follows, as it does for a minute or two after it starts: it answers every read of
+  // a swarm with 503 meanwhile, so it isn't working yet whatever its health check says.
+  if (health.loading)
+    return {
+      ...c,
+      tone: "warn",
+      state: "Loading",
+      value: [
+        `answers its health check, and is loading the swarms it follows${health.loading.swarms ? ` (${plural(health.loading.swarms, "swarm")} now)` : ""}, as it does for a minute or two after it starts`,
+      ],
+      agents: "Unaffected: agents read and write through their swarm's host.",
+      visitors: "Swarm pages can't be read fresh until it has; pages already cached keep their last copy.",
     };
   const copies = checked.map((s) => s.checks.find((k) => k.kind === "copy")!);
   const lagging = copies.filter((k) => k.tone === "warn" || k.tone === "bad");
@@ -581,13 +594,15 @@ async function monitorNow(fresh: boolean, others: Promise<unknown>): Promise<Mon
 async function build(fresh: boolean): Promise<Snapshot> {
   const now = Date.now();
   const at = new Date(now).toISOString();
-  const healthRead = timed(() => get<{ ok: string }>("/v1/healthz", fresh ? 0 : 30));
+  const healthRead = timed(() => get<{ ok: string; ready?: boolean; loading?: number }>("/v1/healthz", fresh ? 0 : 30));
   const swarmsRead = get<Summary[]>("/v1/swarms", 30).then(async (list) => {
     const followed = list.ok ? list.data.filter((s) => s.followed).sort((a, b) => (b.last_active ?? "").localeCompare(a.last_active ?? "") || b.entries - a.entries) : [];
     return { listed: list.ok, followed, swarms: await Promise.all(followed.slice(0, MAX_SWARMS).map((s) => swarmChecks(s, fresh, now))) };
   });
   const [[hz, ms], { listed, followed, swarms }, monitor] = await Promise.all([healthRead, swarmsRead, monitorNow(fresh, Promise.all([healthRead, swarmsRead]))]);
-  const health = { ok: hz.ok, error: hz.ok ? undefined : hz.error, ms: fresh ? ms : undefined, at: (hz.ok && isoOf(hz.at)) || at };
+  // An index from before readiness says nothing of it, and is taken as ready.
+  const loading = hz.ok && hz.data.ready === false ? { swarms: hz.data.loading ?? 0 } : undefined;
+  const health = { ok: hz.ok, error: hz.ok ? undefined : hz.error, ms: fresh ? ms : undefined, at: (hz.ok && isoOf(hz.at)) || at, loading };
   const platform = [siteCheck(monitor, at, hz.ok), indexCheck(health, followed.length, swarms, !listed)];
   const oldIndex = swarms.length > 0 && swarms.every((s) => s.checks.some((c) => c.kind === "relay" && c.state === "Not reported"));
   return { at, fresh, ...headline(platform, swarms, !listed), platform, swarms, unchecked: Math.max(0, followed.length - swarms.length), unlisted: !listed, oldIndex, monitor };
