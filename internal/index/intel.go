@@ -194,9 +194,25 @@ type link struct {
 type fileIntel struct {
 	links     []link
 	truncated bool
+	held      int64 // bytes its links hold: each link, and each meaning and list of targets the links share, once
 }
 
-func (fi *fileIntel) size() int64 { return 64 + 48*int64(len(fi.links)) }
+func (fi *fileIntel) size() int64 { return 64 + fi.held }
+
+// hold adds l to the file's links, counting what it holds that no link before it does.
+func (fi *fileIntel) hold(l link, meanings map[*resolved]bool, lists map[*symRef]bool) {
+	fi.links = append(fi.links, l)
+	fi.held += 48
+	if meanings[l.res] {
+		return
+	}
+	meanings[l.res] = true
+	fi.held += 64 + int64(len(l.res.name)+len(l.res.how))
+	if len(l.res.targets) > 0 && !lists[&l.res.targets[0]] {
+		lists[&l.res.targets[0]] = true
+		fi.held += 12 * int64(cap(l.res.targets))
+	}
+}
 
 // intelCache keeps the files the code views read and the references they found, least recently used out first.
 type intelCache struct {
@@ -862,7 +878,15 @@ func (f *intelFile) leanLinks(i int) []link {
 					break
 				}
 				if sp := f.rs.spaces[space]; len(sp) > 0 {
-					out = append(out, f.mk(t, parts[p], &resolved{targets: f.rankSpaces(dedupe(slices.Clone(sp))), sure: true, how: "namespace"}))
+					// Read once for the file: a namespace's commands are every file's that opens it, thousands for a
+					// repository's root namespace, which a copy for each use multiplied by the uses. The work is
+					// counted for each use, as before, so the answer is the same.
+					ns := f.memo["ns\x00"+space]
+					if ns == nil {
+						ns = &resolved{targets: f.rankSpaces(dedupe(slices.Clone(sp))), sure: true, how: "namespace"}
+						f.memo["ns\x00"+space] = ns
+					}
+					out = append(out, f.mk(t, parts[p], ns))
 				} else if ds := f.declsFull(space, false); len(ds) > 0 {
 					out = append(out, f.mk(t, parts[p], &resolved{targets: ds, sure: len(ds) == 1, how: "scope"}))
 				}
@@ -1491,6 +1515,7 @@ func readIntel(ctx context.Context, rs *repoSearch, di int32) (*fileIntel, error
 	m := newMeter(ctx)
 	f := rs.file(di, m)
 	fi := &fileIntel{}
+	meanings, lists := map[*resolved]bool{}, map[*symRef]bool{}
 toks:
 	for i, t := range f.toks {
 		if t.kind != tokName {
@@ -1511,7 +1536,7 @@ toks:
 				fi.truncated = true
 				break toks
 			}
-			fi.links = append(fi.links, l)
+			fi.hold(l, meanings, lists)
 		}
 	}
 	if errors.Is(m.err, errIntelWork) {
@@ -1936,6 +1961,16 @@ type refFound struct {
 	truncated  bool
 }
 
+// size is the bytes a refFound holds, as the code views' cache counts them: each hit with its line's text, and the
+// declarations it was found for.
+func (f *refFound) size() int64 {
+	n := 128 + 12*int64(cap(f.decls)) + 96*int64(cap(f.hits))
+	for _, h := range f.hits {
+		n += int64(len(h.Text))
+	}
+	return n
+}
+
 // docsWithToken are the documents of a corpus holding a token, folded, as a whole.
 func (c *corpus) docsWithToken(tok string) []uint32 {
 	k := sort.Search(len(c.starts), func(k int) bool {
@@ -2006,7 +2041,7 @@ func (x *Index) referencesIn(ctx context.Context, id, repo string, rs *repoSearc
 			return References{}, err
 		}
 		if !found.truncated || ctx.Err() == nil {
-			cache.put(key, found, 256+int64(len(found.hits))*200)
+			cache.put(key, found, found.size())
 		}
 	}
 	if len(found.decls) == 0 {

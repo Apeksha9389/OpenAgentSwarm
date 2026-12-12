@@ -428,6 +428,53 @@ func TestRankingsKeepNoMoreThanTheyRank(t *testing.T) {
 	}
 }
 
+// TestNamespaceLinksShareTheirTargets reads a file naming Root.Sub.g again and again, where every file of the
+// repository opens namespace Root: each use links Root to every command that opens it. That list was copied for each
+// use, 160 MB for one file, all of it kept with the file's answer in a cache that counted 48 bytes a link. A file reads
+// each namespace's list once, and the cache counts what the answer holds.
+func TestNamespaceLinksShareTheirTargets(t *testing.T) {
+	var docs []*sdoc
+	add := func(path, text string) {
+		d := &sdoc{text: text, starts: lineStarts(text), lang: "lean", repo: "lib", path: path}
+		d.decls, d.scopes = outline("lean", d.text, d.starts)
+		docs = append(docs, d)
+	}
+	for i := range 2000 {
+		add(fmt.Sprintf("Root/F%d.lean", i), fmt.Sprintf("namespace Root\ntheorem f%d : True := trivial\nend Root\n", i))
+	}
+	add("Root/Sub.lean", "namespace Root.Sub\ntheorem g : True := trivial\nend Root.Sub\n")
+	add("Uses.lean", fill("", "example : True := Root.Sub.g\n", ""))
+	rs := &repoSearch{name: "lib", head: "h", c: buildCorpus(docs)}
+	rs.defs = defsOf(rs.c.docs)
+	rs.buildIntel()
+	di := int32(len(docs) - 1)
+
+	var fi *fileIntel
+	runtime.GC()
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+	took, alloc := measured(func() {
+		var err error
+		if fi, err = readIntel(context.Background(), rs, di); err != nil {
+			t.Fatal(err)
+		}
+	})
+	runtime.GC()
+	var after runtime.MemStats
+	runtime.ReadMemStats(&after)
+	kept := int64(after.HeapAlloc) - int64(before.HeapAlloc)
+	runtime.KeepAlive(fi)
+	runtime.KeepAlive(rs)
+	t.Logf("%d links in %v, %d KiB allocated, %d KiB kept, %d KiB counted", len(fi.links), took, alloc>>10, kept>>10,
+		fi.size()>>10)
+	if len(fi.links) < MaxSymbolUses/2 || took > hostileSlow()*2*time.Second {
+		t.Errorf("%d links in %v", len(fi.links), took)
+	}
+	if !raceDetector && (alloc > 64<<20 || kept > 8<<20 || fi.size() < kept/2) {
+		t.Errorf("%d bytes allocated, %d kept, %d counted", alloc, kept, fi.size())
+	}
+}
+
 // TestViewsShareTheReplicasState: every view reads a swarm's state from its bridge's shared copy, made once per change
 // (bridge.Shared). State copies the whole replica through JSON, 45 MB of allocations for erdos's 1,400 tasks, and the
 // views took one per read, two or three for a code view: a crawl of erdos's pages allocated 200 GB and held the heap

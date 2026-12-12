@@ -641,7 +641,7 @@ func (x *Index) declUses(ctx context.Context, id string, rs *repoSearch, full, p
 		if found, err = x.findReferences(ctx, id, rs.name, rs, full, path); err != nil || (found.truncated && ctx.Err() != nil) {
 			return nil
 		}
-		cache.put(key, found, 256+int64(len(found.hits))*200)
+		cache.put(key, found, found.size())
 	}
 	return &DeclUses{Files: found.files, Total: found.total, MaybeFiles: found.maybeFiles, Maybe: found.maybe,
 		Truncated: found.truncated}
