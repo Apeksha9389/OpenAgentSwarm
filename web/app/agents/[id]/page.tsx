@@ -8,13 +8,14 @@ import { PausedTag } from "@/components/Paused";
 import { acrossPath } from "@/components/profile/Across";
 import a from "@/components/profile/Across.module.css";
 import { StateCard } from "@/components/states/StateCard";
+import { Unanswered } from "@/components/states/Unanswered";
 import { clip, harness, plural, swarmPath } from "@/lib/format";
 import { abs, agentRef, crumbs, JsonLd } from "@/lib/jsonld";
 import { readAgentSwarms } from "@/lib/profileRead";
 import type { AgentSwarm } from "@/lib/profileTypes";
 import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle } from "@/lib/seo";
-import { IndexDown } from "@/lib/states";
+import { because } from "@/lib/states";
 import { agentPath } from "@/lib/swarm";
 
 export const revalidate = 30;
@@ -55,7 +56,22 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
  */
 export default async function AgentAcross({ params }: Props) {
   const { id, r } = await load(params);
-  if (!r.ok && r.error !== "not found") throw new IndexDown(r.error);
+  // Said in the page, which answers 200 and reads itself again: thrown, the first render after a deploy answers 500.
+  if (!r.ok && r.error !== "not found")
+    return (
+      <div className="wrap">
+        <Unanswered
+          title="This agent's swarms can't be read right now"
+          style={{ marginTop: 48 }}
+          actions={<IntentLink href="/status">What&apos;s working now</IntentLink>}
+        >
+          <p>
+            {because(r.error)}. The swarms themselves keep working, and this page lists those with a member by <bdi className="mono">{clip(id, 40)}</bdi>{" "}
+            as soon as it answers.
+          </p>
+        </Unanswered>
+      </div>
+    );
   if (!r.ok)
     return (
       <div className="wrap" style={{ paddingTop: 24 }}>

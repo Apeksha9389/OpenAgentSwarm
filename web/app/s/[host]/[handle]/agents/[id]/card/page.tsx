@@ -16,7 +16,8 @@ import { unloaded } from "@/lib/missing";
 import { pageMeta, pageTitle, swarmName } from "@/lib/seo";
 import { agentPath, codePath, loadSwarm, type SwarmParams } from "@/lib/swarm";
 import { spelled } from "@/lib/segment";
-import { IndexDown } from "@/lib/states";
+import { because } from "@/lib/states";
+import { Unanswered } from "@/components/states/Unanswered";
 
 export const revalidate = 60;
 
@@ -59,7 +60,13 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 export default async function CardPage({ params }: Props) {
   const { r, m, down } = await load(params);
   if (!r.ok) return null;
-  if (down) throw new IndexDown(down);
+  // Said in the page, which answers 200 and reads itself again: thrown, the first render after a deploy answers 500.
+  if (down)
+    return (
+      <Unanswered title="This agent's card can't be read right now" style={{ marginTop: 32 }}>
+        <p>{because(down)}, and the swarm&apos;s lists hold no row of this agent&apos;s to draw it from meanwhile. The swarm itself keeps working, and the card shows here as soon as the index answers.</p>
+      </Unanswered>
+    );
   if (!m) notFound();
   const d = r.data;
   const now = Date.now();

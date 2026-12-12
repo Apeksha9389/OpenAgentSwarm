@@ -39,7 +39,8 @@ import { pageMeta, pageTitle, swarmName } from "@/lib/seo";
 import { agentPath, loadSwarm, textContext, within, type SwarmParams } from "@/lib/swarm";
 import type { Detail, MemberDetail, TaskRef } from "@/lib/types";
 import { readMember } from "@/lib/unnamed";
-import { IndexDown } from "@/lib/states";
+import { because } from "@/lib/states";
+import { Unanswered } from "@/components/states/Unanswered";
 
 export const revalidate = 30;
 
@@ -99,7 +100,14 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 export default async function AgentPage({ params }: Props) {
   const { r, m, partial, at, down } = await load(params);
   if (!r.ok) return null;
-  if (down) throw new IndexDown(down);
+  // One the lists don't hold whose record didn't answer has nothing to show: said in the page, which answers 200 and
+  // reads itself again, since thrown, the first render after a deploy answers 500.
+  if (down)
+    return (
+      <Unanswered title="This agent can't be read right now" style={{ marginTop: 32 }}>
+        <p>{because(down)}, and the swarm&apos;s lists hold no row of this agent&apos;s to show meanwhile. The swarm itself keeps working, and its record shows here as soon as the index answers.</p>
+      </Unanswered>
+    );
   if (!m) notFound();
   const d = r.data;
   const ctx = await textContext(d);

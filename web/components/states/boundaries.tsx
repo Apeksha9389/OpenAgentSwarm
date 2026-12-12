@@ -50,8 +50,8 @@ export function SwarmError({ error, reset }: { error: Error & { digest?: string 
   );
 }
 
-/** An agent id across swarms with no good render to fall back on: the index not answering, or the reads of addresses
- * no list names spent for now. */
+/** An agent id across swarms turned away while the reads of addresses no list names are spent for now, or that failed
+ * to render. The page says itself when the index doesn't answer (app/agents/[id]). */
 export function AgentAcrossUnavailable({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
     <div className="wrap">
@@ -60,8 +60,8 @@ export function AgentAcrossUnavailable({ error, reset }: { error: Error & { dige
           <p>Too many addresses the site&apos;s lists don&apos;t name are being read at once, so this one wasn&apos;t read just now.</p>
         </Down>
       ) : (
-        <Down reset={reset} as="h1" title="This agent's swarms can't be read right now" style={{ marginTop: 48 }}>
-          <p>The index that lists which swarms have a member by this id isn&apos;t answering. The swarms themselves keep working, and this page shows them as soon as it answers.</p>
+        <Down reset={reset} as="h1" kind="partial" eyebrow="Couldn't be shown" title="This page couldn’t be shown" every={0} style={{ marginTop: 48 }}>
+          <p>Something a member&apos;s record holds, or the index&apos;s answer, didn&apos;t render here. The swarms themselves are fine, and the rest of the site works.</p>
         </Down>
       )}
     </div>
