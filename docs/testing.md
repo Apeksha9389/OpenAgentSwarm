@@ -643,6 +643,42 @@ from 2026-12-11, and no fix since touches what they read:
 The HTTP target found nothing past what the targets beneath it found: every route answered within its bounds and
 documents, over 4.2 million requests across its runs.
 
+## The index's memory (2026-12-12)
+
+Production's index runs under systemd with `MemoryMax=700M`, which killed it again and again once erdos had 35,000
+log entries, 1,400 tasks and 2,650 Lean files. To find out why, an index built from main and one from the fix followed
+erdos from a copy of the same data folder, two cores each (`GOMAXPROCS=2`), and a crawler read it as the site and the
+crawlers behind it do, 16 reads at a time: the directory, the swarm's view, timeline and talk, every task and its change,
+every proposal and reviewed commit, every member and what it holds, the 800 largest files' text, blame, history and
+outline, the definitions and uses of the largest Lean files' declarations, 120 searches of every kind, and 20 streams;
+7,000 reads in all. A heap profile after a collection named what each held, `heap?debug=1` polled four times a second
+its peak, and one read at a time on an idle index what each read allocated.
+
+| | main (03573d27) | the fix |
+| --- | --- | --- |
+| Live heap, loaded and idle | 91 MB | 87 MB |
+| Live heap after the crawl | 230 MB | 220 MB |
+| Peak heap in use during it | 569 MB | 460 MB |
+| Peak memory the Go runtime held (`Sys - HeapReleased`) | 709 MiB | 479 MiB |
+| Allocated during the crawl | 196 GB | 4.8 GB |
+| One read of the swarm's view | 112 MB allocated | 19 MB |
+| The largest Lean file's outline and names | 79 MB | 49 MB |
+| The most a single read allocated (a declarations search for `e`) | 498 MB | 404 MB, its uses counted until `usesWait` |
+
+The git processes the index runs added 50 MB at most to either.
+
+| Fault | Fix and test |
+| --- | --- |
+| Every read took its own copy of the swarm's state, `bridge.State`, which marshals and unmarshals it: 45 MB of allocations for erdos, two or three copies for a code view, under the bridge's lock | the views read `bridge.Shared`, one copy made when the replica changes (`TestSharedCopiesOncePerChange`, `TestViewsShareTheReplicasState`) |
+| A file's every use of a dotted name linked each namespace in it to a fresh copy of every command that opens it, thousands for the repository's root namespace: 207 MB allocated and 162 MB kept for one 512 KiB file, in a cache that counted 48 bytes a link, so its 32 MiB bound held hundreds | each namespace's list is read once per file, and the cache counts what an answer holds, references too (`TestNamespaceLinksShareTheirTargets`) |
+| A search kept its ranking for its next pages as a slice of every match it ranked, tens of thousands for a short word, each with its places, and kept a ranking past its time until 16 newer ones pushed it out: 67 MB after the crawl | a ranking keeps a copy of its best 1,000, and the cache drops one past its time (`TestRankingsKeepNoMoreThanTheyRank`) |
+| The swarm's view clipped each task's excerpt by splitting its whole body and summary into words | it reads the words it shows (`TestClipWords`) |
+
+What the fix keeps after a crawl, 220 MB, is its caches at their bounds: the code views' answers (64 MiB), the search's
+copy of the code (64 MB for a swarm), the code views' names (32 MiB), the tasks and talk the search reads, and the
+replica. Its peak is about twice that, as Go's collector lets the heap grow to between collections, so
+`oas index serve --memory-limit auto` holds the heap within 80% of the unit's `MemoryMax`.
+
 ## Running the load and chaos driver
 
 `oas-load` joins `--members` scripted members to an open swarm. Each gets its own key, workspace and in-process
