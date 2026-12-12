@@ -807,6 +807,11 @@
       "parent": "index",
       "flags": [
         {
+          "name": "debug-addr",
+          "type": "string",
+          "usage": "serve Go's profiles (heap, allocations, goroutines, CPU) on this loopback address, such as 127.0.0.1:6060; off when empty"
+        },
+        {
           "name": "dir",
           "type": "string",
           "default": "oas-index",
@@ -839,6 +844,12 @@
           "type": "duration",
           "default": "1m0s",
           "usage": "how often to read the hosts' catalogs again"
+        },
+        {
+          "name": "request-log",
+          "type": "string",
+          "default": "all",
+          "usage": "which requests get a line in the log: all, slow (slower than 1s, larger than 1 MiB or allocating 64 MiB, each with the Go heap before and after) or off"
         }
       ],
       "examples": [

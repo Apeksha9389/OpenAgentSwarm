@@ -429,9 +429,24 @@ func runIndex(args []string) error {
 	listen := fs.String("listen", ":8094", "listen address")
 	refresh := fs.Duration("refresh", time.Minute, "how often to read the hosts' catalogs again")
 	ownersRest := fs.Duration("owners-rest", 2*time.Second, "the longest the count of who holds a repository's lines rests after a file, resting as long as the file took (0: none)")
+	requestLog := fs.String("request-log", index.LogAll, "which requests get a line in the log: all, slow (slower than 1s, larger than 1 MiB or allocating 64 MiB, each with the Go heap before and after) or off")
+	debugAddr := fs.String("debug-addr", "", "serve Go's profiles (heap, allocations, goroutines, CPU) on this loopback address, such as 127.0.0.1:6060; off when empty")
 	fs.Parse(args[1:])
 	if *hostsFile == "" && *hosts == "" {
 		return errors.New("give --hosts-file or --hosts")
+	}
+	switch *requestLog {
+	case index.LogAll, index.LogSlow, index.LogOff:
+	default:
+		return fmt.Errorf("--request-log is all, slow or off, not %q", *requestLog)
+	}
+	if *debugAddr != "" {
+		ln, err := listenDebug(*debugAddr)
+		if err != nil {
+			return err
+		}
+		go func() { log.Printf("profiles: %v", http.Serve(ln, debugHandler())) }()
+		log.Printf("profiles on http://%s/debug/pprof/ (loopback only)", ln.Addr())
 	}
 	discover.CacheDir = filepath.Join(*dir, "cache")
 	x := index.New(*dir, func() ([]string, error) {
@@ -450,6 +465,7 @@ func runIndex(args []string) error {
 	}
 	x.Refresh = *refresh
 	x.OwnersRest = *ownersRest
+	x.RequestLog = *requestLog
 	go x.Run(context.Background())
 	log.Printf("index in %s serving on %s", *dir, *listen)
 	srv := &http.Server{Addr: *listen, Handler: x.Handler(), ReadHeaderTimeout: 10 * time.Second,

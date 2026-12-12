@@ -68,6 +68,8 @@ type Index struct {
 	// OwnersRest is the longest a background count of who holds a repository's lines rests after each file, resting as
 	// long as the file took up to it, so the count holds half a core at most beside a host; zero rests not at all.
 	OwnersRest time.Duration
+	// RequestLog says which requests Handler writes a line for to Log: LogAll, LogSlow, or none (LogOff or empty).
+	RequestLog string
 
 	mu      sync.Mutex
 	swarms  map[string]*tracked
@@ -1228,7 +1230,7 @@ func (x *Index) Handler() http.Handler {
 		v, err := x.Diff(ctx, r.PathValue("id"), r.PathValue("repo"), q.Get("from"), q.Get("to"))
 		code(w, v, err, true)
 	})
-	return x.gate(mux)
+	return x.logged(x.gate(mux))
 }
 
 // health is what /v1/healthz and /v1/readyz answer.
