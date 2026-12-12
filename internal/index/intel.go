@@ -1069,17 +1069,21 @@ func (f *intelFile) pyTop(di int32, name string, depth int) []symRef {
 	return out
 }
 
-// pyMember is a class's member named so: declared in it, or in a class of the repository it derives from, a few deep.
+// pyMember is a class's member named so, the first maxTargets of them: declared in it, or in a class of the
+// repository it derives from, a few deep.
 func (f *intelFile) pyMember(r symRef, name string, depth int) []symRef {
 	d := f.rs.c.docs[r.doc]
-	dc := d.decls[r.i]
+	dc := &d.decls[r.i]
+	want := dc.full + "." + name
 	var out []symRef
-	if !f.m.spend(len(d.decls) * (1 + len(dc.full) + len(name)) / 8) {
+	if !f.m.spend(len(d.decls) * (1 + len(want)) / 8) {
 		return nil
 	}
-	for k, x := range d.decls {
-		if x.full == dc.full+"."+name {
-			out = append(out, symRef{r.doc, 'd', int32(k)})
+	for k := range d.decls {
+		if d.decls[k].full == want {
+			if out = append(out, symRef{r.doc, 'd', int32(k)}); len(out) == maxTargets {
+				break
+			}
 		}
 	}
 	if len(out) > 0 || depth >= 4 {
@@ -1100,7 +1104,9 @@ func (f *intelFile) pyMember(r symRef, name string, depth int) []symRef {
 		}
 		for _, b := range bf.pyName(base, dc.line, -1) {
 			if b.kind == 'd' && f.rs.c.docs[b.doc].decls[b.i].kind == "class" {
-				out = append(out, bf.pyMember(b, name, depth+1)...)
+				if out = append(out, bf.pyMember(b, name, depth+1)...); len(out) >= maxTargets {
+					return out[:maxTargets]
+				}
 			}
 		}
 	}
@@ -1263,7 +1269,7 @@ func (f *intelFile) pyLinks(i int) []link {
 	if (first == "self" || first == "cls") && fn >= 0 && len(parts) > 1 {
 		if c := f.parent[fn]; c >= 0 && f.d.decls[c].kind == "class" {
 			res := f.remember("self\x00"+strconv.Itoa(int(c))+"\x00"+parts[1].text, func() *resolved {
-				found := f.pyMember(symRef{f.di, 'd', c}, parts[1].text, 0)
+				found := dedupe(f.pyMember(symRef{f.di, 'd', c}, parts[1].text, 0))
 				if len(found) == 0 {
 					return nil
 				}

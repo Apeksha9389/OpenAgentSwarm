@@ -175,6 +175,9 @@ func checkSymbols(t *testing.T, d *sdoc, s Symbols) {
 		}
 	}
 	for _, r := range s.Resolved {
+		if n := len(r.Symbols) + len(r.Elsewhere); n > maxTargets {
+			t.Fatalf("resolution of %q names %d symbols", r.Name, n)
+		}
 		for _, i := range r.Symbols {
 			if i < 0 || i >= len(s.Symbols) {
 				t.Fatalf("resolution %+v of %d symbols", r, len(s.Symbols))
@@ -235,11 +238,14 @@ func FuzzCodeViews(f *testing.F) {
 			if err != nil {
 				t.Fatalf("a definition of %q on line %d: %v", name, line, err)
 			}
+			if len(def.Targets) > maxTargets {
+				t.Fatalf("a definition of %q on line %d names %d symbols", name, line, len(def.Targets))
+			}
 			for _, sym := range def.Targets {
 				checkSymbol(t, d, sym)
 			}
-			if _, err := x.definitionIn(ctx, "lib", rs, false, name, "", 0); err != nil {
-				t.Fatalf("a definition of %q: %v", name, err)
+			if def, err := x.definitionIn(ctx, "lib", rs, false, name, "", 0); err != nil || len(def.Targets) > maxTargets {
+				t.Fatalf("a definition of %q: %v, %d symbols", name, err, len(def.Targets))
 			}
 		}
 		for _, sym := range s.Symbols {
@@ -306,9 +312,11 @@ func FuzzCodeViewsAtScale(f *testing.F) {
 				longest, at = len(l), k
 			}
 		}
-		took, alloc = measured(func() { _, err = x.definitionIn(ctx, "lib", rs, false, "a", path, at) })
-		if err != nil || took > hostileSlow()*time.Second || !allocWithin(alloc, bound) {
-			t.Fatalf("%q: a definition on line %d: %v in %v, %d bytes allocated", unit, at, err, took, alloc)
+		var def Definition
+		took, alloc = measured(func() { def, err = x.definitionIn(ctx, "lib", rs, false, "a", path, at) })
+		if err != nil || took > hostileSlow()*time.Second || !allocWithin(alloc, bound) || len(def.Targets) > maxTargets {
+			t.Fatalf("%q: a definition on line %d: %v in %v, %d bytes allocated, %d symbols", unit, at, err, took, alloc,
+				len(def.Targets))
 		}
 		if len(d.decls) > 0 && validName(d.decls[0].full) {
 			took, alloc = measured(func() { _, err = x.referencesIn(ctx, "s", "lib", rs, false, d.decls[0].full, "", 0, 10) })
@@ -322,8 +330,9 @@ func FuzzCodeViewsAtScale(f *testing.F) {
 // TestCodeViewsReadLongLinesImportsAndOpensOnce reads files the fuzzer found costing the code views far more than
 // their size, each at the most the index reads of a file: uses on one long line, whose columns were each counted from
 // the line's start; Python imports of one module, each of which read the module's paths afresh at every use; Lean
-// opens, each of which listed the opens before it and joined its namespaces afresh at every use; and Python classes
-// of one name, each of which every use listed though an answer names 20 at most.
+// opens, each of which listed the opens before it and joined its namespaces afresh at every use; Python classes of
+// one name, each of which every use listed though an answer names 20 at most; and a class's members read through
+// self, each of which listed every member of its name in the file, its own class's or a base's.
 func TestCodeViewsReadLongLinesImportsAndOpensOnce(t *testing.T) {
 	if testing.Short() {
 		t.Skip("reads large files")
@@ -340,6 +349,9 @@ func TestCodeViewsReadLongLinesImportsAndOpensOnce(t *testing.T) {
 		{"python", "from . import a\na\n", time.Second, 64},
 		{"lean", "open 0!A\n", time.Second, 96},
 		{"python", "   C 000\n class C 000000000000000", time.Second, 128},
+		{"python", "class C:\n def m(self): self.m\n", time.Second, 64},
+		{"python", "class C:\n def m(self): self.m; self.m; self.m\n", time.Second, 64},
+		{"python", "class C(B):\n def n(self): self.m\nclass B:\n def m(self): pass\n", time.Second, 96},
 	} {
 		ext := map[string]string{"lean": "lean", "python": "py"}[c.lang]
 		rs := oneFileRepo(c.lang, "F."+ext, atScale(c.unit, MaxBlob))
@@ -356,6 +368,35 @@ func TestCodeViewsReadLongLinesImportsAndOpensOnce(t *testing.T) {
 		t.Logf("%s %q: %v, %d MiB allocated", c.lang, c.unit, took, alloc>>20)
 		if took > hostileSlow()*c.most || alloc > hostileFat()*c.fat<<20 {
 			t.Errorf("%s %q: %v, %d bytes allocated", c.lang, c.unit, took, alloc)
+		}
+	}
+}
+
+// TestSelfMembersNameTwentyAtMost reads members through self: in a file of many classes of one name, each use and a
+// definition asked for on its line name the 20 symbols an answer lists at most, and a base named twice names its
+// member once.
+func TestSelfMembersNameTwentyAtMost(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		text string
+		line int
+		want int
+	}{
+		{atScale("class C:\n def m(self):\n  self.m\n", 16<<10), 3, maxTargets},
+		{atScale("class C(B):\n def n(self):\n  self.m\nclass B:\n def m(self): pass\n", 16<<10), 3, maxTargets},
+		{"class B:\n def m(self): pass\nclass C(B, B):\n def n(self):\n  self.m\n", 5, 1},
+	} {
+		rs := oneFileRepo("python", "F.py", c.text)
+		x := &Index{}
+		s, err := x.symbolsIn(ctx, "s", "lib", rs, false, "F.py")
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkSymbols(t, rs.c.docs[0], s)
+		def, err := x.definitionIn(ctx, "lib", rs, false, "self.m", "F.py", c.line)
+		if err != nil || len(def.Targets) != c.want || def.Sure != (c.want == 1) {
+			t.Errorf("%.40q: a definition of self.m on line %d: %v, %d symbols, sure %v", c.text, c.line, err,
+				len(def.Targets), def.Sure)
 		}
 	}
 }
