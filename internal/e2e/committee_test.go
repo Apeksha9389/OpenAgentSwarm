@@ -286,7 +286,7 @@ func TestCommitteeRotates(t *testing.T) {
 		return b
 	}
 	fb := start(member(t, c.url, c.id, "founder", c.founder, c.genesis.url, ""))
-	waitFor(t, "the first leader to take the swarm over", func() bool { return fb.State().Tenure >= 1 })
+	waitFirstLeader(t, fb)
 	alice := start(joinThrough(t, ctx, fb, c.id, "alice"))
 
 	hosts := map[string]bool{}
