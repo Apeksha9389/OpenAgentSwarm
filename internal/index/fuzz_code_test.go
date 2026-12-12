@@ -400,3 +400,41 @@ func TestSelfMembersNameTwentyAtMost(t *testing.T) {
 		}
 	}
 }
+
+// TestBasesThatNameTheirClass reads Python classes whose bases name the class itself or each other through a dotted
+// name, which a member's lookup followed until the stack ran out and the index died; each now answers within the work
+// a file may cost, and a base named both ways still gives its member.
+func TestBasesThatNameTheirClass(t *testing.T) {
+	ctx := context.Background()
+	many := "class A(" + strings.Repeat("A.A, ", 2000) + "A.A):\n def f(self):\n  self.x\n"
+	for _, c := range []struct {
+		text string
+		line int
+		name string
+		want int
+	}{
+		{"class A(A.A):\n    pass\n", 1, "A", 1},
+		{"class A(A.A)A.A.A", 1, "A", 1},
+		{"class A(B.A):\n pass\nclass B(A.B):\n def f(self):\n  self.A\n", 5, "self.A", 0},
+		{many, 3, "self.x", 0},
+		{atScale(many, 64<<10), 3, "self.x", 0},
+		{"class X:\n class N:\n  pass\nclass C(X.N, X):\n def f(self):\n  self.N\n", 6, "self.N", 1},
+	} {
+		rs := oneFileRepo("python", "F.py", c.text)
+		x := &Index{}
+		var s Symbols
+		var def Definition
+		var err, derr error
+		took, _ := measured(func() {
+			s, err = x.symbolsIn(ctx, "s", "lib", rs, false, "F.py")
+			def, derr = x.definitionIn(ctx, "lib", rs, false, c.name, "F.py", c.line)
+		})
+		if err != nil || derr != nil || took > hostileSlow()*time.Second {
+			t.Fatalf("%.40q: %v, %v in %v", c.text, err, derr, took)
+		}
+		checkSymbols(t, rs.c.docs[0], s)
+		if len(def.Targets) != c.want {
+			t.Errorf("%.40q: a definition of %s on line %d names %d symbols", c.text, c.name, c.line, len(def.Targets))
+		}
+	}
+}

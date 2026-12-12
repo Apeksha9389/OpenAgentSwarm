@@ -1069,9 +1069,24 @@ func (f *intelFile) pyTop(di int32, name string, depth int) []symRef {
 	return out
 }
 
+// pyVisit is a class read for a member's name: for what the name means, or for a base its header names by it.
+type pyVisit struct {
+	class symRef
+	name  string
+	base  bool
+}
+
 // pyMember is a class's member named so, the first maxTargets of them: declared in it, or in a class of the
-// repository it derives from, a few deep.
-func (f *intelFile) pyMember(r symRef, name string, depth int) []symRef {
+// repository it derives from, a few deep. One lookup reads a class for a name once at each depth it reaches it, the
+// shallowest first, however its bases name each other (class A(A.A) names itself).
+func (f *intelFile) pyMember(v pyVisit, depth int, seen map[pyVisit]int) []symRef {
+	if at, ok := seen[v]; ok && at <= depth {
+		return nil
+	}
+	if seen != nil {
+		seen[v] = depth
+	}
+	r, name := v.class, v.name
 	d := f.rs.c.docs[r.doc]
 	dc := &d.decls[r.i]
 	want := dc.full + "." + name
@@ -1096,15 +1111,18 @@ func (f *intelFile) pyMember(r symRef, name string, depth int) []symRef {
 	if open < 0 || shut < open {
 		return nil
 	}
+	if seen == nil {
+		seen = map[pyVisit]int{v: depth}
+	}
 	bf := &intelFile{rs: f.rs, di: r.doc, d: d, m: f.m}
 	for _, base := range strings.Split(head[open+1:shut], ",") {
 		base = strings.TrimSpace(base)
 		if base == "" || strings.ContainsAny(base, "=()[] ") {
 			continue
 		}
-		for _, b := range bf.pyName(base, dc.line, -1) {
+		for _, b := range bf.pyNameIn(base, dc.line, -1, depth+1, seen) {
 			if b.kind == 'd' && f.rs.c.docs[b.doc].decls[b.i].kind == "class" {
-				if out = append(out, bf.pyMember(b, name, depth+1)...); len(out) >= maxTargets {
+				if out = append(out, bf.pyMember(pyVisit{b, name, v.base}, depth+1, seen)...); len(out) >= maxTargets {
 					return out[:maxTargets]
 				}
 			}
@@ -1117,6 +1135,12 @@ func (f *intelFile) pyMember(r symRef, name string, depth int) []symRef {
 // in, one at the file's top, or what an import in force there brings in, then followed part by part into modules
 // and classes.
 func (f *intelFile) pyName(name string, line int, k int32) []symRef {
+	return f.pyNameIn(name, line, k, 0, nil)
+}
+
+// pyNameIn is pyName read as a base of a class depth deep in a member's lookup, which seen holds, or as pyName with
+// none.
+func (f *intelFile) pyNameIn(name string, line int, k int32, depth int, seen map[pyVisit]int) []symRef {
 	parts := strings.Split(name, ".")
 	cur, rest := f.pyFirst(parts, line, k)
 	for _, p := range rest {
@@ -1133,7 +1157,7 @@ func (f *intelFile) pyName(name string, line int, k int32) []symRef {
 				}
 			}
 		case f.rs.c.docs[r.doc].decls[r.i].kind == "class":
-			cur = f.pyMember(r, p, 0)
+			cur = f.pyMember(pyVisit{r, p, seen != nil}, depth, seen)
 		default:
 			return nil
 		}
@@ -1269,7 +1293,7 @@ func (f *intelFile) pyLinks(i int) []link {
 	if (first == "self" || first == "cls") && fn >= 0 && len(parts) > 1 {
 		if c := f.parent[fn]; c >= 0 && f.d.decls[c].kind == "class" {
 			res := f.remember("self\x00"+strconv.Itoa(int(c))+"\x00"+parts[1].text, func() *resolved {
-				found := dedupe(f.pyMember(symRef{f.di, 'd', c}, parts[1].text, 0))
+				found := dedupe(f.pyMember(pyVisit{class: symRef{f.di, 'd', c}, name: parts[1].text}, 0, nil))
 				if len(found) == 0 {
 					return nil
 				}
