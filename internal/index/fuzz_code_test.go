@@ -419,6 +419,10 @@ func TestBasesThatNameTheirClass(t *testing.T) {
 		{many, 3, "self.x", 0},
 		{atScale(many, 64<<10), 3, "self.x", 0},
 		{"class X:\n class N:\n  pass\nclass C(X.N, X):\n def f(self):\n  self.N\n", 6, "self.N", 1},
+		{"class X:\n class N:\n  class A:\n   pass\n  class B:\n   def b(self): pass\nclass C(X.N.A, X.N.B):\n def f(self):\n  self.b\n",
+			9, "self.b", 1},
+		{"class A:\n def m(self): pass\nclass B(A):\n pass\nclass C(A):\n pass\nclass D(B, C):\n def f(self):\n  self.m\n", 9,
+			"self.m", 1},
 	} {
 		rs := oneFileRepo("python", "F.py", c.text)
 		x := &Index{}
