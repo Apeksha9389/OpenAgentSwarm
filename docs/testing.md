@@ -592,7 +592,7 @@ targets attack each, every one with an oracle beyond "no panic":
 | `FuzzParseQuery` | a search query, as both searches read one | at most 8 terms, each folded, valid, free of control characters and given once |
 | `FuzzFold`, `FuzzSearchHits` | a file and a query, ranked and shown as `/search` answers | every highlight lies on whole characters of the text shown and folds to text a term matches |
 | `FuzzOutline`, `FuzzCodeViews` | a Lean, Python or Markdown file; its outline, links, a definition and every declaration's references | declarations in order and named where the text names them; each use's columns hold its name; a name meaning 20 symbols at most; the same answer twice |
-| `FuzzOutlineAtScale`, `FuzzCodeViewsAtScale` | a fuzzed piece written again and again to 64 KiB | an outline in a quarter second, allocating at most 64 times the file and 1 MiB; the code views in a second, at most 256 times the file and 32 MiB (allocations checked without the race detector, under which regexp allocates tens of times more) |
+| `FuzzOutlineAtScale`, `FuzzCodeViewsAtScale` | a fuzzed piece written again and again to 64 KiB | an outline in a quarter second, allocating at most 64 times the file and 1 MiB; the code views in a second, at most 256 times the file and 32 MiB (a time is the quickest of up to three runs, so other work on the machine slows none past it; allocations checked without the race detector, under which regexp allocates tens of times more) |
 | `FuzzGitOutputs`, `FuzzUnquote`, `FuzzParseIncremental` | git's output, written as git writes it from fuzzed paths, and anything else | every path comes back as it is, its lines, imports and credit its own |
 | `FuzzHolds` | a member's holdings of a file whose lines changes the fuzzer picks brought | each share within its whole, the shares and the lines no change brought making it, folders, languages and kinds adding up to the repository's row, each name a declaration of its file |
 | `FuzzPaths`, `FuzzSince` | a path the code views take; a stream's replay | the path's parts are clean and the answer idempotent; a gap exactly when a client missed more than it is sent |
@@ -625,22 +625,23 @@ from what the runs before it kept.
 | A Python class whose bases name it (`class A(A.A)`) sent a member's lookup round its bases until the goroutine's stack ran out, a fatal error that stopped the whole index on the code view of that two-line file (so on main before this work too) | `FuzzCodeViews`, after the fix above | the lookup carries its depth into its bases' names and reads a class for a name once at each depth, keeping what it found for a base named again (`FuzzCodeViews/a-class-whose-base-names-itself`, `TestBasesThatNameTheirClass`) |
 | A stream client whose Last-Event-ID was the largest int64 was told it had missed events | `FuzzSince` | the gap is computed without overflow (`FuzzSince/a-client-past-every-index`) |
 
-### Results (2026-12-11)
+### Results (2026-12-11 and 2026-12-12)
 
-With every fix in, each target ran clean on a 14-core Apple M4 Pro, three workers each, one target at a time (the
-code views and HTTP targets also earlier, before the last fixes, for as long again):
+Each target ran clean on a 14-core Apple M4 Pro, three workers each. The code views and HTTP targets ran again on
+2026-12-12 with every fix in, the figures below (and before the last fixes, for as long again); the others' figures are
+from 2026-12-11, and no fix since touches what they read:
 
 | Target | Minutes | Inputs | Target | Minutes | Inputs |
 | --- | --- | --- | --- | --- | --- |
-| `FuzzCodeViewsAtScale` | 7 | 70,463 | `FuzzIndexHTTP` | 6 | 969,681 |
+| `FuzzCodeViewsAtScale` | 4 | 21,846 | `FuzzIndexHTTP` | 4 | 1,072,696 |
 | `FuzzOutlineAtScale` | 5 | 2,547,379 | `FuzzParseQuery` | 3 | 6,726,183 |
-| `FuzzCodeViews` | 5 | 2,010,897 | `FuzzFold` | 3 | 2,422,512 |
+| `FuzzCodeViews` | 5 | 3,053,778 | `FuzzFold` | 3 | 2,422,512 |
 | `FuzzOutline` | 4 | 4,313,968 | `FuzzHolds` | 3 | 2,415,586 |
 | `FuzzSearchHits` | 4 | 2,873,915 | `FuzzParseIncremental` | 2 | 72,079 |
 | `FuzzGitOutputs` | 4 | 1,569,516 | `FuzzUnquote`, `FuzzPaths`, `FuzzSince` | 2 each | 4.6 to 4.8 million each |
 
 The HTTP target found nothing past what the targets beneath it found: every route answered within its bounds and
-documents, over 3.2 million requests across its runs.
+documents, over 4.2 million requests across its runs.
 
 ## Running the load and chaos driver
 
