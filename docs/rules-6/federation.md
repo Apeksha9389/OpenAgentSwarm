@@ -305,12 +305,33 @@ keys the quorums before it didn't cosign. `TestFederationChildFollowsItsParentsN
 
 This is what a host does, not a rule: the state machine doesn't change, and a `checkpoint.final` was already the
 rules' record of a witnessed checkpoint. A parent whose old witnesses are all gone before one cosigns past the change
-can't hand over, nor one that exits to a standby a `policy.set` added before a handover named it: its children's bridges
-stay on the old keys and raise `PARENT` after five minutes, naming the check the parent's records fail (open question
-28), and its host logs no final that hands
-nothing over (`TestChaosFederationNoFinalHandsNothingOver`; it used to log one every tick).
-A parent replacing its witnesses should do so while the old ones still run, and, where it can, keep enough of them
-that the new quorum is an old quorum too, so that every checkpoint hands over.
+can't hand over, nor one that exits to a standby a `policy.set` added before a handover named it, and its host logs no
+final that hands nothing over (`TestChaosFederationNoFinalHandsNothingOver`; it used to log one every tick). A parent
+replacing its witnesses should do so while the old ones still run, and, where it can, keep enough of them that the new
+quorum is an old quorum too, so that every checkpoint hands over.
+
+**When no handover leads to the new keys** (open question 28). A child's bridge that finds a host of its parent whose
+record doesn't check under the keys it holds, nor along any handover from them, looks for the parent's keys in two more
+places, and follows whichever checks the newest record:
+
+- **A membership of the parent on the same machine.** Its replica replayed the parent from its genesis and needs no
+  handover. The child's bridge asks it (`GET /keys` on that membership's bridge) for its latest final checkpoint of the
+  parent with the four anchor leaves at it, and where it reads the parent; checks them under the keys their own
+  leaves name, as `child.adopt` checks a child; and reads the parent's record again under those keys, walking only
+  the handovers past that checkpoint. It is how anchor material already takes the parent's last anchor from such a
+  membership.
+- **A `parent.set` that names the parent anew with its keys**, for the child's members who hold no membership of the
+  parent: `{"parent", "parent_url", "checkpoint", "leaves"}`, a witnessed checkpoint of the parent and its four anchor
+  leaves, which the rules check under the keys those leaves name (and, like `parent_url`, keep out of the state). Every
+  member's bridge takes the parent's keys from the newest applied one as from a replica. The child's voters vouch for
+  them, so a voter's bridge, asked to propose or vote yes on such a `parent.set`, compares them with the keys its own
+  replica of the parent holds when it has one on the machine, and warns when they differ or when it has none to check
+  them against.
+
+Either is only where a bridge starts: the record is still checked under the keys it gives, along the handovers after
+it. Until one of them, or a later host the old keys name, a bridge stays on the keys it holds and raises `PARENT` after
+five minutes, naming the check the parent's records fail. Rules 1 to 5 read nothing new: `parent.set` is a change type
+they don't support.
 
 ## Cross-swarm references
 
@@ -512,7 +533,7 @@ standbys, and at most `pending_anchors` small anchor records each.
 ### Adopting, re-parenting and the federation policy
 
 `child.adopt`, `parent.set`, and `policy.set` of rules 6's new fields, built on the recommended answers to open
-questions 21 to 27, which the owner approved building on and reviews here. Before them a child could be made only from
+questions 21 to 27, which the owner decided as recommended (12-12). Before them a child could be made only from
 a genesis that named its parent, never leave or change parent, and a parent's `federation` and its `child.*` windows
 were fixed by its genesis. Rules 5 and earlier read none of it: `parent.set` and `child.adopt` are change types they
 don't support, and their `policy.set` refuses `federation` and the `child.*` windows as before.
@@ -529,9 +550,11 @@ least 100 rounds wherever it is set (question 22). The parent's bridge, when a m
 the active children that name fewer standbys than its `anchor_standbys`: a warning, not a rule.
 
 **`parent.set`** (the child's, rules 6): two-thirds of its electorate in `policy.set`'s window, value
-`{"parent": "<swarm id>" or "", "parent_url": "<hint>"}`. It sets the `parent` leaf, so every later state root says
-whose child the swarm is, or that it is none; `parent_url` is a hint, checked only for form and kept out of the state
-as the genesis's is, which the child's bridges copy into their config when it passes. The old parent's next anchor of
+`{"parent": "<swarm id>" or "", "parent_url": "<hint>"}`, and optionally a `checkpoint` of the parent with its
+`leaves` (see [Following a parent past its key changes](#following-a-parent-past-its-key-changes)). It sets the `parent`
+leaf, so every later state root says whose child the swarm is, or that it is none; `parent_url` is a hint, checked only
+for form and kept out of the state as the genesis's is, which the child's bridges copy into their config when it
+passes. The old parent's next anchor of
 the child then fails rule 8, and its voters retire it; the new parent adopts it. A child's bridges switch to reading
 the new parent (its keys from its genesis, at the hint) but keep the exit floor the old one set: no exit goes below the
 newest anchor any parent showed them (question 24), so what the old parent cited stays in the child's history. The old
@@ -572,7 +595,7 @@ them, which reach each of those, are conformance vectors the Python checker repl
 adoption (`Anchor.tla`, `Reparent`: a first anchor from a vote, as a rebind from nothing, and the child's history
 under a second parent, `CitedKept` over both): see [The model](#the-model), item 5.
 
-It opened questions 21 to 27, under [Open questions](#open-questions), each built as recommended.
+It opened questions 21 to 27, under [Open questions](#open-questions), each built and decided as recommended.
 
 ## Alternatives
 
@@ -634,13 +657,15 @@ The prototype on this branch builds, under rules 6:
   `RulesVersion` is 6; `oas create` still writes rules 3.
 - The child's side: the host's public `GET /s/{h}/federation/<child>`, a child bridge's `ReadParent` (following the
   parent to its standbys, and past its key changes along its handovers: `internal/host/handover.go`, the record's
-  `since`) and `parent-anchor.json`, the `ANCHOR` and `PARENT` alarms, fork evidence
+  `since`; where none leads there, from a parent membership's replica, `GET /keys`, or a `parent.set` naming the
+  parent's keys, open question 28) and `parent-anchor.json`, the `ANCHOR` and `PARENT` alarms, fork evidence
   (`fork-evidence.json`, posted through a parent membership), and the exit rule (`keepsAnchorLocked`); `oas create
   --parent`, `oas join` reading `parent_url` from the genesis, and `oas task-create --origin`.
 - The bridge: `GET /anchor-material` from a child's replica (its latest final checkpoint with the lines of each standby
   whose copy cosigned it merged in, `fed.MergeLines`), `POST /anchor` (checked before it is sent),
   `POST /task-delegate`, `POST /cite`, `GET /reference`, `POST /fork`, and `/task`'s `origin`; the CLI's
-  `oas task-delegate`, `anchor-material`, `anchor`, `cite`, `reference`, `fork` and `oas verify --reference`.
+  `oas task-delegate`, `anchor-material`, `anchor`, `cite`, `reference`, `fork`, `key-material` and
+  `oas verify --reference`.
 - Tests: state vectors for every rule under both profiles (`TestFed6Vectors`), their logs replayed in place and through
   copies (`TestFed6InPlaceMatchesCopies`), 300 generated rules-6 logs that create, anchor (across an exit too),
   delegate, cite, fork and retire, each replayed twice in place and some through copies (`TestPropertyRules6`),
@@ -664,8 +689,11 @@ The prototype on this branch builds, under rules 6:
   base that keeps the anchor, the new tenure anchored from it; and `TestChaosFederationWitnessOutages`, the child's
   witnesses down (nothing past the last anchor witnessed: the child's bridge says so, and the next anchor takes once
   they're back) and then the parent's (anchors go on from the parent membership's replica while the public record
-  stays at the last witnessed one, and every child member reads the newest once they're back). CI runs all of these
-  in one step without the race detector (`federation's faults`, in the e2e leg), in about a minute.
+  stays at the last witnessed one, and every child member reads the newest once they're back); and
+  `TestChaosFederationParentKeysWithoutAHandover`, a parent that replaces its witnesses with no handover after it, a
+  child bridge that takes the parent's keys from a parent membership on its machine, and a member with none that
+  follows once the child names the parent anew by `parent.set`. CI runs all of these in one step without the race
+  detector (`federation's faults`, in the e2e leg), in about a minute and a half.
 - A soak of a federation on one VM: [the soak](#the-soak).
 
 ### The soak
@@ -768,12 +796,14 @@ Left to do, in the order they matter:
 1. `member.link`, the worker waking a member for a delegation or a citation due, the MCP tools, and the website's view
    of a federation.
 
-(Following a parent past key changes no record showed is built: [handovers](#following-a-parent-past-its-key-changes).
-The soak's faults run in CI at test speed, as the chaos tests above.)
+(Following a parent past key changes no record showed is built: [handovers](#following-a-parent-past-its-key-changes),
+and, where no handover leads to the new keys, a parent membership's replica or a `parent.set` (open question 28). The
+soak's faults run in CI at test speed, as the chaos tests above.)
 
 ## Open questions
 
-The owner delegated these; each has the answer the model and the prototype use, to be reviewed.
+The owner delegated these and, on 12-12, decided every one as recommended: the answers below are what the model and
+the prototype use, each with its reasoning.
 
 1. **Should an anchor need a standby's cosignature, or the witnesses' alone?** *Recommended: one standby by default
    (`anchor_standbys` = 1), settable to 0.* It is the only state check the parent gets, and it is what keeps an
@@ -840,39 +870,46 @@ The owner delegated these; each has the answer the model and the prototype use, 
     stall only once the host serves the file, which any member can ask of it; an absent author then stalls no host,
     and a host that holds the file and doesn't log the message still stalls.* The author's own bridge counts its
     pending message as it does now. It is rules 5's question; under rules 6 it would spend a child's standbys, and with
-    them its anchors.
-Questions 21 to 27 are built as recommended, for the owner's review.
+    them its anchors. *Decided (Edgar, 12-12): as recommended; it is rules 5's to build, on main, not here.*
+
+Questions 21 to 27 are built as recommended, and decided so.
 
 21. **Does `policy.set` replace `federation` whole or field by field?** *Recommended: whole, `{}` for the defaults*,
     as `committee` and `audit` are set, so a proposal shows the whole of what it makes.
+    *Decided (Edgar, 12-12): as recommended.*
 22. **Does a lowered `settle_rounds` shorten the windows of anchors already pending?** Today pending anchors settle by
     the current value at each tick, so a lowered one settles them early, before the child's bridges have had the window
     they were promised. *Recommended: no: each anchor keeps the round it settles at, fixed when it is posted (a new
     field of `ChildAnchor`), and the rules floor `settle_rounds` at 100 rounds (five minutes, five reads of a child's
     bridge), for geneses and `policy.set` alike.* The tests' fake drand makes 100 rounds ten seconds.
+    *Decided (Edgar, 12-12): as recommended.*
 23. **What does `parent.set` carry besides the id?** *Recommended: a `parent_url` hint, kept out of the state.* Without
     it a re-parented child's bridges have nowhere to read the new parent until a person edits each config.
+    *Decided (Edgar, 12-12): as recommended.*
 24. **Which anchor floors a re-parented child's exits?** *Recommended: the newest any parent showed its bridges,
     kept across re-parenting and never lowered by it.* The old parent's citations stay checkable only while the child's
     history keeps what they cite; a floor that reset with the parent would let an exit drop them.
+    *Decided (Edgar, 12-12): as recommended.*
 25. **Can a parent adopt a child it retired, or one forked?** *Recommended: not by `child.adopt`, which takes only
     ids it doesn't hold; `child.rebind` also takes a retired child back*, from a checkpoint that extends its settled
     anchor (or from none if it never had one), so nothing it cited before is dropped.
+    *Decided (Edgar, 12-12): as recommended.*
 26. **Is an adopted child's first anchor settled at once, as a rebind's is?** *Recommended: no, pending like any
     other.* Nothing is delegated to the child yet, so waiting costs nothing, and every settled anchor stays one the
     child's bridges had the full window to read and contest. (A rebind settles at once because a frozen child's
-    citations are waiting.)
+    citations are waiting.) *Decided (Edgar, 12-12): as recommended.*
 27. **Should the rules refuse cycles?** *Recommended: only the one they can see: adopting this swarm's own parent.*
     A longer cycle needs other swarms' state to see and breaks nothing the rules rely on; each anchor is still checked
-    on its own.
+    on its own. *Decided (Edgar, 12-12): as recommended.*
 28. **What if a parent's old witnesses are gone before any cosigns past its change of witnesses** (or it exits to a
-    standby a `policy.set` added before a handover named it)? No handover exists,
-    and a child's bridge, a light client, has no other way to the new keys. *Recommended, not built: a bridge with a
-    membership of the parent on its machine takes the parent's keys from that replica, which replayed the parent from
-    its genesis and needs no handover (as anchor material takes the anchor from it); the child's other members follow
-    once a parent host hands over again, or by a `parent.set` that names the parent anew with its keys, which the
-    child's voters check with their own replicas of the parent.* Meanwhile a parent should replace witnesses while the
-    old ones run, keeping an old quorum inside the new set where it can.
+    standby a `policy.set` added before a handover named it)? No handover exists, and a child's bridge, a light client,
+    has no other way to the new keys. *Recommended, and built: a bridge with a membership of the parent on its machine
+    takes the parent's keys from that replica, which replayed the parent from its genesis and needs no handover (as
+    anchor material takes the anchor from it); the child's other members follow once a parent host hands over again,
+    or by a `parent.set` that names the parent anew with its keys, which the child's voters check with their own
+    replicas of the parent* ([Following a parent past its key changes](#following-a-parent-past-its-key-changes),
+    `TestChaosFederationParentKeysWithoutAHandover`). Meanwhile a parent should replace witnesses while the old ones
+    run, keeping an old quorum inside the new set where it can. *Decided (Edgar, 12-12): as recommended.*
 29. **What keeps an old parent's anchors after a child moves?** The old parent can still anchor the child's checkpoints
     from before its `parent.set` (their state names it), and settle and cite them, while the child's bridges read only
     the new parent. *Built: a bridge raises its exit floor to its first final checkpoint past the point where it found
@@ -884,4 +921,5 @@ Questions 21 to 27 are built as recommended, for the owner's review.
     before the move the next tenure's anchor would have overtaken it within the window, but the old parent can no longer
     take a checkpoint of the child past the move, whose state names the new parent. The bridges' `ANCHOR` is then
     the only answer, the old parent's voters retiring the child; the rules can't see the old parent's state to enforce
-    the order.*
+    the order.* *Decided (Edgar, 12-12): as built. The move-after-retirement order stays documented (Migration); the
+    rules can't enforce it.*
