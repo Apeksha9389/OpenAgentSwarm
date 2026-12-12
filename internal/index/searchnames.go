@@ -413,7 +413,7 @@ func sortNames(l []nameMatch) []nameMatch {
 			cmp.Compare(a.rs.c.docs[ra.doc].path, b.rs.c.docs[rb.doc].path), cmp.Compare(a.row, b.row))
 	})
 	if len(l) > MaxSearchHits {
-		l = l[:MaxSearchHits]
+		l = slices.Clone(l[:MaxSearchHits]) // as sortMatches: no slice of the rest stays with a kept ranking
 	}
 	return l
 }

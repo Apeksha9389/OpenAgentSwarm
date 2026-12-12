@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
 // hostileSlow is how much slower the race detector makes this work, and hostileFat how much more it allocates, as its
@@ -378,6 +380,51 @@ func TestSymbolsShareOneRead(t *testing.T) {
 	}
 	if err := <-done; !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("the request that gave up: %v", err)
+	}
+}
+
+// TestRankingsKeepNoMoreThanTheyRank: a query that matches every post ranks many thousands of them, each with the
+// places it shows. The ranking the search caches for its next pages holds the best MaxSearchHits alone: a slice of the
+// sorted matches kept the rest, and their places, as long as the cache kept the ranking (67 MB after a crawl of
+// erdos's searches), and the cache kept a ranking past its time until 16 newer ones pushed it out.
+func TestRankingsKeepNoMoreThanTheyRank(t *testing.T) {
+	var posts []*postDocText
+	for i := range 3 * MaxSearchHits {
+		posts = append(posts, &postDocText{text: fmt.Sprintf("the lemma %d and the bound", i),
+			post: postDoc{index: int64(i), kind: "msg.post", actor: "a"}})
+	}
+	st := &state.State{SwarmID: "s", Entries: int64(len(posts))}
+	ti := buildText(1, st, posts)
+	terms := parseQuery("the")
+	all := rankTalk(context.Background(), ti.talk, st, terms)
+	if len(all) != len(posts) {
+		t.Fatalf("ranked %d posts of %d", len(all), len(posts))
+	}
+	kept := sortMatches(all, func(a, b docMatch) int { return 0 })
+	if len(kept) != MaxSearchHits || cap(kept) > MaxSearchHits*5/4 {
+		t.Errorf("a ranking keeps %d matches and holds room for %d of the %d ranked", len(kept), cap(kept), len(all))
+	}
+	names := make([]nameMatch, 3*MaxSearchHits)
+	rs := &repoSearch{c: &corpus{docs: []*sdoc{{path: "a.lean"}}}, names: []nameRow{{full: "a"}}}
+	for i := range names {
+		names[i] = nameMatch{rs: rs, spans: [][2]int{{0, 1}}}
+	}
+	if got := sortNames(names); len(got) != MaxSearchHits || cap(got) > MaxSearchHits*5/4 {
+		t.Errorf("a declarations ranking holds room for %d of the %d ranked", cap(got), len(names))
+	}
+
+	ss := &swarmSearch{}
+	old := &ranked{key: "old", at: time.Now().Add(-searchCacheTTL)}
+	ss.keep(old)
+	ss.keep(&ranked{key: "new", at: time.Now()})
+	if len(ss.cache) != 1 || ss.cache[0].key != "new" {
+		t.Errorf("a ranking past its time stays cached: %d kept", len(ss.cache))
+	}
+	for i := range 2 * searchCacheSize {
+		ss.keep(&ranked{key: fmt.Sprint(i), at: time.Now()})
+	}
+	if len(ss.cache) != searchCacheSize {
+		t.Errorf("%d rankings cached", len(ss.cache))
 	}
 }
 
