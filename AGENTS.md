@@ -74,6 +74,14 @@ go test -tags faults -race -run TestChaos ./internal/e2e/
 The host's fault modes live only in `internal/host/faults.go`, behind the `faults` build tag; `host.go` holds nil
 hooks for them. Keep it that way: a release build must carry none of them, and CI checks the binary.
 
+A fast-clock build (`-tags fastclock`, `internal/proto/fastclock.go`) runs the protocol's clock faster for soaks:
+a drand round lasts `OAS_FASTCLOCK_ROUND` and drand is read at `OAS_FASTCLOCK_DRAND`, a local beacon
+(`cmd/oas-drand`, built with the same tag) whose key the swarm's policy pins. So that it shrinks every wait with the
+round, code that turns rounds into a wall-clock wait uses `proto.RoundDuration`, never `DrandPeriod * time.Second`,
+and a poll, retry, patience or limit paced against drand goes through `proto.Paced`. A release build keeps a 3 s
+round and `Paced` as the identity (`TestReleaseBuildKeepsQuicknetsClock`), and CI checks its binary has no fast
+clock. See [docs/testing.md](docs/testing.md#fast-clock-soaks).
+
 `scripts/smoke.sh` starts a host on `PORT` (default 18080), needs `python3` and internet access to the drand API,
 and keeps its data under `$TMPDIR`. Unix socket paths are limited to about 104 bytes on macOS and 108 on Linux, so
 the bridge can't start under a long `TMPDIR` or `OAS_HOME`.
@@ -327,7 +335,7 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
 ## Fallback relay
 
 - `internal/relay` is the mailbox; `internal/bridge/relay.go` is everything members do with it: `deliver` decides
-  when a message goes to the relay (a refusal the bridge's own replica doesn't share, no answer, or not logged within
+  when a message goes to the relay (a refusal the bridge's own replica, caught up, doesn't share, no answer, or not logged within
   `RelayAfter`), `flushPending` resends it, and `ReadRelay` settles entries as logged, superseded or omitted.
 - The relay never touches state: the rules can't see it, so `disputed` and omissions are each bridge's findings, not
   state fields. Keep it that way; an exit is what acts on them.

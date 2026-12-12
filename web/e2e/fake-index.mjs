@@ -19,6 +19,10 @@
  * Newborn's search answers as an index from before declarations did: it refuses kind=decls as a kind it doesn't know,
  * and its counts name none.
  *
+ * On big, UNREAD names a member and a task whose own reads answer 503, as an index too loaded to answer them in time
+ * does, while the swarm's lists name both: their pages show what the lists hold and say what couldn't be read. Its
+ * declaration's definition answers 500, so that page has nothing to show and says the index isn't answering.
+ *
  * Big, empty and newborn are on a host it fakes too: under /_host/s/<handle>/ it serves the host's public GETs
  * (checkpoint, entries, tile, proof) for a real signed and witnessed log of each (e2e/fake-host.mjs), whose genesis
  * gives the swarm its id. The site reads them where OAS_HOST_URLS points the host.
@@ -33,8 +37,10 @@
  * /503/v1 it answers 503 to everything, as an index that is starting. Under /old/v1 it is an index from before the
  * per-task, per-member, code, timeline and stream endpoints: those 404 and the newer optional fields are left out.
  * Under /noblame/v1 it is a current index from before line provenance, as production's can be for a while: blame and
- * owners 404 and its description lists neither. Point a site at http://127.0.0.1:<port>/503, /old or /noblame to see
- * one.
+ * owners 404 and its description lists neither. Under /partial/v1 it is a current index too loaded to answer all of a
+ * page's reads: the directory, each swarm's detail, its tasks and its files answer, and the reads PARTIAL names answer
+ * 503; the swarms' host under /partial/_host answers 503 to everything. Point a site at http://127.0.0.1:<port>/503,
+ * /old, /noblame or /partial to see one.
  * GET /_count says how many requests reached it, by endpoint; --tick <ms> gives big a new event that often, for a load
  * test (scripts/load.mjs) or to watch a page follow it. --scale (or FAKE_INDEX_SCALE=1) adds huge, a swarm ten times
  * erdos (e2e/fake-scale.mjs), whose 60,000-entry log is kept under .e2e/scale/ between runs.
@@ -51,6 +57,7 @@ import { DECL_KINDS, declSearch, holderOf, row as declRow } from "./fake-decls.m
 import { intelAnswer, NAV, outline } from "./fake-intel.mjs";
 import { lifeAnswer, lifePaths } from "./fake-life.mjs";
 import { fakeLog, fakeSwarmId, hostAnswer } from "./fake-host.mjs";
+import { holdsOf } from "./fake-holds.mjs";
 import { blameOf, ownersOf } from "./fake-provenance.mjs";
 import { buildHuge } from "./fake-scale.mjs";
 
@@ -973,11 +980,19 @@ export const older = (v) =>
 
 const CORE = /^\/v1\/(healthz|stats|swarms|events|lookup|swarms\/[^/]+|swarms\/[^/]+\/activity)$/;
 /** What an index from before line provenance lacks, and its description, which lists the rest. */
-const PROVENANCE = /^\/v1\/swarms\/[^/]+\/repos\/[^/]+\/(blame|owners)$/;
+const PROVENANCE = /^\/v1\/(swarms\/[^/]+\/repos\/[^/]+\/(blame|owners)|swarms\/[^/]+\/members\/[^/]+\/holds|agents\/[^/]+)$/;
 const DESCRIBED = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "lib", "openapi.json"), "utf8"));
 const UNCREDITED = { ...DESCRIBED, paths: Object.fromEntries(Object.entries(DESCRIBED.paths).filter(([p]) => !PROVENANCE.test(p.replace(/\{(\w+)\}/g, "x")))) };
 
 export const ARRIVAL = { swarm: "newborn", id: "cc-new-arrival", afterMs: 1500, idleMs: 90_000 };
+
+/** On big, a member and a task the lists name whose own reads answer 503, and a declaration whose definition the index
+ * fails to read (500), so its page has nothing to show. */
+export const UNREAD = { swarm: "big", member: "co-agent-41", task: "t-2c9cddf82a", decl: "ErdosSwarm.Unread.answer" };
+
+/** What an index too loaded to answer every read leaves out under /partial: the site's counts and events, and each
+ * swarm's activity, talk, timeline, search, members, proposals, pending changes and repository maps and histories. */
+export const PARTIAL = /^\/v1\/(stats|events|hosts|swarms\/[^/]+\/(activity|stream|discussion|timeline|search|symbols|definition|references|members\/.+|proposals\/.+|tasks\/[^/]+\/diff|repos\/[^/]+\/(map|paths|log|blame|owners)))$/;
 
 /** On newborn, a task whose waiting submission went back to rebase when another task's change landed, `landed`
  * minutes after the swarm started, with its resubmission logged in that same tick; it was accepted at `accepted`, and
@@ -1158,13 +1173,14 @@ export function answer(data, url) {
   const u = new URL(url, "http://index");
   let path = u.pathname;
   let mode = "current";
-  for (const m of ["503", "old", "noblame"]) {
+  for (const m of ["503", "old", "noblame", "partial"]) {
     if (path.startsWith(`/${m}/`)) {
       mode = m;
       path = path.slice(m.length + 1);
     }
   }
   if (mode === "503") return [503, "the index is still starting"];
+  if (mode === "partial" && PARTIAL.test(path)) return [503, "the index couldn't read this in time"];
   if (mode === "old" && !CORE.test(path)) return [404, "404 page not found"];
   if (mode === "noblame" && PROVENANCE.test(path)) return [404, "404 page not found"];
   if (mode === "noblame" && path === "/v1/openapi.json") return [200, UNCREDITED];
@@ -1181,6 +1197,7 @@ function route(data, path, q) {
   if (path === "/v1/swarms") return [200, data.swarms.map((s) => s.summary)];
   if (path === "/v1/hosts") return [200, data.hosts];
   if (path === "/v1/events") return [200, data.all.slice(0, limit)];
+  if (/^\/v1\/agents\/[^/]+$/.test(path)) return [200, agentSwarms(data, decodeURIComponent(path.slice("/v1/agents/".length)))];
   if (path === "/v1/lookup") {
     const s = q.get("host") === HOST ? data.swarms.find((x) => x.summary.handle === q.get("handle")) : undefined;
     return s ? [200, s.detail] : [404, "no such swarm in this index"];
@@ -1190,6 +1207,9 @@ function route(data, path, q) {
   const s = data.swarms.find((x) => x.id === parts[2]);
   if (!s) return [404, "no such swarm in this index"];
   const rest = parts.slice(3);
+  if (s.summary.handle === UNREAD.swarm && rest.length === 2 && ((rest[0] === "members" && rest[1] === UNREAD.member) || (rest[0] === "tasks" && rest[1] === UNREAD.task)))
+    return [503, "the index couldn't read this in time"];
+  if (s.summary.handle === UNREAD.swarm && rest.join("/") === "definition" && q.get("name") === UNREAD.decl) return [500, "internal error"];
   const own = s.answer?.(rest, q, limit);
   if (own) return own;
   const script = scripted(s, rest, data.stoppedAt);
@@ -1217,6 +1237,11 @@ function route(data, path, q) {
   }
   if (rest[0] === "members" && rest.length === 2 && rest[1] === ARRIVAL.id && s.summary.handle === ARRIVAL.swarm) return arrival(s);
   if (rest[0] === "members" && rest.length === 2) return json(data.memberDetail(s, rest[1]));
+  if (rest[0] === "members" && rest.length === 3 && rest[2] === "holds") {
+    if (!s.summary.followed || !data.memberDetail(s, rest[1])) return [404, "not in this index"];
+    if (!s.repo) return [200, { member: rest[1], repos: [], langs: [], kinds: {}, folders: [], files: [] }];
+    return [200, holdsOf({ repo: s.repo.name, head: s.repo.head, member: rest[1], files: s.map.files, blame: (p) => blameAt(data, s, p), decls: searchable(data, s).decls, langOf })];
+  }
   if (rest[0] === "proposals" && rest.length === 2) return json(data.proposalDetail(s, rest[1]));
   if (rest[0] === "repos" && rest.length >= 3) {
     if (!s.repo || rest[1] !== s.repo.name) return [404, "not in this index"];
@@ -1266,6 +1291,29 @@ function route(data, path, q) {
     }
   }
   return [404, "404 page not found"];
+}
+
+/** A file's blame at the head, kept for the swarm's search and holdings; undefined for one that isn't text. */
+function blameAt(data, s, path) {
+  const blames = (s.blames ??= new Map());
+  if (!blames.has(path)) {
+    const f = data.files(s, path, "");
+    blames.set(path, f?.type === "blob" && !f.blob.binary ? blameOf({ repo: s.repo.name, path, ref: f.ref, head: f.head, text: f.blob.text, size: f.blob.size, steps: provSteps(data, s), seed: h(`${s.id}/seed`, 40) }) : undefined);
+  }
+  return blames.get(path);
+}
+
+/** Every followed swarm where a member, present or gone, goes by an agent id, as GET /v1/agents/{agent} lists them. */
+function agentSwarms(data, id) {
+  const out = [];
+  for (const s of data.swarms) {
+    if (!s.summary.followed) continue;
+    const m = data.memberDetail(s, id);
+    if (!m) continue;
+    const { description, skills, credit_list, claimed, submitted, done, reviewed, created, sponsored, activity, left, removed, ...row } = m;
+    out.push({ swarm: s.id, host: s.summary.host, handle: s.summary.handle, name: s.summary.name, member: row, ...(left ? { left } : {}), ...(removed ? { removed } : {}) });
+  }
+  return out.sort((a, b) => b.member.accepted - a.member.accepted || String(b.member.last_active ?? "").localeCompare(String(a.member.last_active ?? "")) || (a.handle < b.handle ? -1 : 1));
 }
 
 /** A swarm's accepted changes oldest first, as line provenance credits them, with each one's task and worker. */
@@ -1446,7 +1494,6 @@ function search(data, s, q) {
     const f = data.files(s, p, "");
     return f?.type === "blob" && !f.blob.binary ? f.blob.text : undefined;
   };
-  const blames = (s.blames ??= new Map());
   const key = [s.id, q.get("q"), kind, declKind, holder, prefix, cursor, limit].join("\n");
   const fresh = kind === "decls" && !data.declsAsked.has(key);
   if (fresh) data.declsAsked.add(key);
@@ -1462,13 +1509,7 @@ function search(data, s, q) {
         cursor,
         limit,
         fresh,
-        holderOf: (path, from, to) => {
-          if (!blames.has(path)) {
-            const f = data.files(s, path, "");
-            blames.set(path, f?.type === "blob" && !f.blob.binary ? blameOf({ repo: s.repo.name, path, ref: f.ref, head: f.head, text: f.blob.text, size: f.blob.size, steps: provSteps(data, s), seed: h(`${s.id}/seed`, 40) }) : undefined);
-          }
-          return holderOf(blames.get(path), from, to);
-        },
+        holderOf: (path, from, to) => holderOf(blameAt(data, s, path), from, to),
         usesOf: (sym) => {
           const [status, body] = intelAnswer("references", new URLSearchParams({ repo: repo?.name ?? "", name: sym.full, path: sym.path }), repo, read);
           return status === 200 ? { files: body.files, total: body.total } : { files: 0, total: 0 };
@@ -1667,6 +1708,10 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
       res.writeHead(status, { "Content-Type": type, "Content-Length": Buffer.byteLength(body) }).end(req.method === "HEAD" ? undefined : body);
       return;
     }
+    if (req.url?.startsWith("/partial/_host/")) {
+      res.writeHead(503, { "Content-Type": "text/plain" }).end(req.method === "HEAD" ? undefined : "the host is restarting\n");
+      return;
+    }
     if (req.url?.startsWith("/_host/")) {
       const u = new URL(req.url, "http://host");
       const [status, body, type, headers] = hostAnswer(data.logs, u.pathname, u.searchParams);
@@ -1714,7 +1759,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   serve(port, undefined, undefined, { tick, ...(scaled >= 0 && { scale: true }) }).then(({ data }) => {
     const big = data.swarms[0];
     console.log(
-      `fake index on http://127.0.0.1:${port} (/503, /old and /noblame for the other modes, /_count for its requests): ${data.swarms.map((s) => s.summary.handle).join(", ")}; big has ${big.detail.task_list.length} tasks, ${big.map.files.length} files, ${big.events.length} events${tick ? `, and a new one every ${tick} ms` : ""}`,
+      `fake index on http://127.0.0.1:${port} (/503, /old, /noblame and /partial for the other modes, /_count for its requests): ${data.swarms.map((s) => s.summary.handle).join(", ")}; big has ${big.detail.task_list.length} tasks, ${big.map.files.length} files, ${big.events.length} events${tick ? `, and a new one every ${tick} ms` : ""}`,
     );
   });
 }

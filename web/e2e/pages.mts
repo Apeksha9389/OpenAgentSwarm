@@ -1,9 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Response as Reply, type Route, type Page as Tab } from "@playwright/test";
 import { contrastAsItArrives } from "./checks.mts";
-import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, provSteps, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
+import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, PRIZED, provSteps, RESUBMITTED, SCRIPTED, UNREAD as UNANSWERED } from "./fake-index.mjs";
 import { LIFE, LIFE_GONE, lifeBetween } from "./fake-life.mjs";
-import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, homeAccepts, homeLetsGo, OPEN_TASK, push, streamCut, talkLive, taskLive, taskReadSoon, todayLive } from "./live.mts";
+import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, homeAccepts, homeLetsGo, OPEN_TASK, push, sinceLive, streamCut, talkLive, taskLive, taskReadSoon, todayLive, visitedAgo } from "./live.mts";
 
 /** What the tests know of a swarm in the fake index, to name its pages. */
 export type Swarm = {
@@ -29,6 +29,8 @@ export type Swarm = {
   agent: string;
   /** A member whose accepted work the repository's head still holds. */
   writer?: string;
+  /** The member with the most work accepted, when any has some. */
+  busiest?: string;
   /** How many members it has now. */
   members: number;
   /** A member who joined and left, so the timeline and the log know them but the member list doesn't. */
@@ -52,6 +54,9 @@ export type Swarm = {
   /** A day of its life (on big, one in the middle of it), and today, YYYY-MM-DD in UTC. */
   day: string;
   today: string;
+  /** This ISO week (2026-W50), and on big the week before, which it lived whole. */
+  week: string;
+  lastWeek?: string;
   /** On newborn, the task resubmitted onto a change that landed in the tick it was logged (RESUBMITTED): a moment it
    * was in review, and the day it was accepted. */
   resubmitted?: { title: string; at: string; day: string };
@@ -538,6 +543,16 @@ async function paletteDeclarations(p: Tab) {
   await p.waitForURL(/Swarm\/Nav\/Basic\.lean#L13$/);
 }
 
+/** What today's page says on an index older than the timeline its days are told from. */
+const TODAY_OLD = /Today can't be told from this index yet[\s\S]*See its story/;
+
+/** Who did what names its busiest agent in full at every width: a phone drops columns rather than cut a name. */
+async function namesWhole(p: Tab) {
+  const name = p.locator(".dg-who tbody th a > span:not(.avatar)").first();
+  await name.scrollIntoViewIfNeeded();
+  expect(await name.evaluate((el) => el.scrollWidth - el.clientWidth), "the busiest agent's name isn't cut").toBeLessThanOrEqual(1);
+}
+
 /** On a phone, each of these is a thumb's target, 44px tall at least. */
 async function thumbSized(p: Tab, targets: Locator[]) {
   if (wide(p)) return;
@@ -630,6 +645,58 @@ async function reviewChecked(p: Tab) {
   await jump.click();
   await expect(p.locator("#accepted-review"), "the review it jumps to").toBeInViewport();
   await expect(p.locator("#accepted-review")).toContainText(/accepted it:/);
+}
+
+/** On big, the problem its newest accepted work whose title names one is on: its results' own page. */
+const problemOf = (s: Swarm) => {
+  const d = data.swarms.find((x) => x.summary.handle === s.handle)!.detail;
+  const named = d.task_list.filter((t) => t.status === "accepted" && /^Erdős #\d+:/.test(t.title));
+  const t = named.sort((a, b) => String(b.accepted_at ?? b.updated).localeCompare(String(a.accepted_at ?? a.updated)) || (a.id < b.id ? -1 : 1))[0];
+  return t && /^Erdős #(\d+):/.exec(t.title)![1];
+};
+
+/**
+ * The results: each problem leads to its own page, from its card, the index by number and the picker, which keeps the
+ * check shown; and the checks to show hide every row and problem that doesn't hold the one picked, say how many are
+ * left, and come back with the address.
+ */
+async function resultsFilter(p: Tab) {
+  const index = p.getByRole("link", { name: /^#\d+ · [\d,]+ results?$/ });
+  await thumbSized(p, [...((await index.count()) ? [index.first()] : []), p.getByRole("combobox", { name: "Problem", exact: true })]);
+  const chips = p.getByRole("group", { name: "Show the results the independent check left as" });
+  if (await chips.count()) {
+    const chip = chips.getByRole("button").nth(1);
+    const [label, n] = /^(.+?) ([\d,]+)$/.exec((await chip.innerText()).replace(/\s+/g, " ").trim())!.slice(1);
+    await chip.click();
+    await expect(chip).toHaveAttribute("aria-pressed", "true");
+    await expect(p.getByRole("status").filter({ hasText: new RegExp(`^${n} results?: ${label.toLowerCase()}$`) })).toBeVisible();
+    await expect(p).toHaveURL(/[?&]check=[a-z]+$/);
+    const kept = new URL(p.url()).searchParams.get("check")!;
+    expect(await p.locator(`main [data-check]:not([data-check="${kept}"])`).evaluateAll((xs) => xs.filter((x) => (x as HTMLElement).offsetParent !== null).length), "rows of other checks are hidden").toBe(0);
+    expect(await p.locator(`main [data-has]:not([data-has~="${kept}"])`).evaluateAll((xs) => xs.filter((x) => (x as HTMLElement).offsetParent !== null).length), "problems without it are hidden").toBe(0);
+    await p.reload();
+    await expect(chips.getByRole("button").nth(1), "the check shown comes back with the address").toHaveAttribute("aria-pressed", "true");
+  }
+  const picker = p.getByRole("combobox", { name: "Problem", exact: true });
+  const to = await picker.locator("option").nth(1).getAttribute("value");
+  const check = new URL(p.url()).search;
+  await picker.selectOption(to!);
+  await p.waitForURL((u) => u.pathname.endsWith(`/results/${to}`) && u.search === check);
+  await expect(p.getByRole("heading", { name: `Erdős Problem #${to}`, exact: true })).toBeVisible();
+}
+
+/** A result's declarations, read from its change when asked for: each links to its page, which is there, and cites. */
+async function resultDeclarations(p: Tab) {
+  if (old) return;
+  const ask = p.getByRole("button", { name: "Its declarations" }).first();
+  await thumbSized(p, [ask]);
+  await ask.click();
+  await expect(p.getByRole("button", { name: "Hide its declarations" }).first()).toHaveAttribute("aria-expanded", "true");
+  const decl = p.getByRole("link", { name: "Swarm.Core.central_lower", exact: true }).first();
+  await expect(decl).toHaveAttribute("href", /\/code\/mathlib-swarm\/decl\/Swarm\.Core\.central_lower$/);
+  await expect(decl.locator("xpath=..").getByRole("button", { name: "Cite" })).toBeVisible();
+  await decl.click();
+  await expect(p.getByRole("heading", { level: 1, name: /central_lower/ })).toBeVisible();
 }
 
 /** A page about how the work went sends a reader after results to the accepted tasks. */
@@ -730,10 +797,10 @@ const explains = (word: string, says: RegExp) => async (p: Tab) => {
 /** Where each page of a swarm is now: its section's tab opens the section's first page, which lists the rest. An older
  * index tells no plans. */
 const SECTION_PAGES: [string, string[]][] = [
-  ["Overview", [""]],
+  ["Overview", ["", "/results"]],
   ["Work", old ? ["/tasks", "/health"] : ["/tasks", "/plans", "/health"]],
   ["Agents", ["/agents", "/talk", "/governance"]],
-  ["History", ["/progress", "/days", "/milestones", "/history"]],
+  ["History", ["/progress", "/today", "/days", "/weeks", "/milestones", "/history"]],
   ["Code", ["/code"]],
   ["Trust", ["/integrity", "/log"]],
 ];
@@ -1226,6 +1293,31 @@ async function lifeAddsPastShown(p: Tab) {
     .toBe(true);
   await expect(pane.getByRole("button", { name: /unchanged line/ }), "no lines from before it are called unchanged").toHaveCount(0);
   await expect(pane.getByRole("button", { name: /^\d+ lines from before this step/ }), "they're folded as from before it").toHaveCount(2);
+}
+
+/**
+ * An agent's record: its story links to the parts of the page that show each fact whole, its days link to their
+ * reports, its specialties draw its languages, and its card's embed opens in the cite sheet. An older index has no
+ * timeline or holdings, which the page says.
+ */
+async function agentRecord(p: Tab) {
+  const lead = p.getByRole("region", { name: /^Its record, from the swarm.s log/ });
+  await expect(lead.getByRole("link", { name: /of its tasks were accepted$/ })).toHaveAttribute("href", "#accepted");
+  if (old) {
+    await expect(p.getByText(/What it holds of the code needs a newer index/), "an older index holds no holdings, and the page says so").toBeVisible();
+    return;
+  }
+  const day = p.getByRole("region", { name: /^Day by day/ }).getByRole("link", { name: /The day.s report$/ }).first();
+  await expect(day).toHaveAttribute("href", /\/days\/\d{4}-\d\d-\d\d#who$/);
+  await expect(p.getByRole("region", { name: /^Day by day/ }).getByRole("link", { name: /^W\d+\W+Week \d+ of \d{4}/ }).first()).toHaveAttribute("href", /\/weeks\/\d{4}-W\d\d$/);
+  const works = p.getByRole("region", { name: "What it works on" });
+  await expect(works.getByRole("img", { name: /^[A-Z][\w+ ]* (\d+%|under 1%)/ }), "its lines by language").toBeVisible();
+  if (p.url().includes("/big/"))
+    await expect(works.getByRole("link", { name: /^Erdős Problem #\d+/ }).first(), "the problems its results name").toHaveAttribute("href", /\/results\/\d+$/);
+  await expect(p.getByRole("region", { name: "Its reviews" }).getByText("Its own work was reviewed")).toBeVisible();
+  await p.getByRole("button", { name: "Embed" }).click();
+  await expect(p.getByRole("dialog").getByText(/\/embed\/[^"]+\/agents\//).first(), "the embed's code names its frame").toBeVisible();
+  await p.keyboard.press("Escape");
 }
 
 /** An agent's lines still at the head, counted from every file's blame, and what the count read. */
@@ -2485,6 +2577,99 @@ async function lifePlays(p: Tab) {
 }
 
 const lured = `s=${enc(`${LURE.host}/erdos`)}&l=${enc(LURE.link)}&h=claude-code&os=mac&a=cc-e2e-lured`;
+/** React's word that the server failed to render (checks.mts's SERVER_RENDER_FAILED, which this module can't read as
+ * it loads): what a page with nothing to fall back on does on purpose, so a render cached from before keeps being
+ * served. */
+const RENDER_FAILED = /Minified React error #441\b/;
+
+/** The same, as Firefox logs it: an Error with no message, from the chunk that threw it. */
+const RENDER_FAILED_FIREFOX = /^Error \S+\/_next\/static\/chunks\/\S+\.js$/;
+
+/** lib/states.ts's SLOW_MS: past this, a move says which page is on its way. */
+const SLOW_MS = 3000;
+
+/**
+ * A move from a swarm's tasks to a task whose page the server holds `ms`: a skeleton of a task stands in for it at
+ * once, past SLOW_MS a line says which page is on its way and why (none before), and the page takes the place of both.
+ */
+function heldMove(ms: number) {
+  return async (p: Tab) => {
+    const href = (await p.locator('ul.task-rows > li a[href*="/tasks/"]').first().getAttribute("href"))!;
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const page = (u: URL) => u.pathname === href;
+    await p.route(page, async (r) => {
+      await held;
+      await r.continue().catch(() => {});
+    });
+    const link = p.locator(`a[href="${href}"]`).first();
+    const at = Date.now();
+    const timer = setTimeout(release, ms);
+    try {
+      await (wide(p) ? link.click() : link.tap());
+      await expect(p.locator('[data-skeleton="task"]'), "a skeleton of the task stands in for it").toBeVisible();
+      await expect(p.getByRole("status").filter({ hasText: "Opening the task" }), "and says, to a screen reader, what it waits for").toBeAttached();
+      const note = p.getByRole("status").filter({ hasText: /^Still opening the task: it.s taking longer than usual\. It shows as soon as it arrives, or says why it can.t\.$/ });
+      if (ms > SLOW_MS) {
+        await expect(note, "past three seconds a line says which page is on its way, and why").toBeVisible({ timeout: ms });
+        expect(Date.now() - at, "and not before three seconds").toBeGreaterThanOrEqual(SLOW_MS - 50);
+      } else await expect(note, "a quick move says nothing more").toHaveCount(0);
+      await expect(p.locator("[data-skeleton]"), "the task takes the skeleton's place").toHaveCount(0, { timeout: ms + 20_000 });
+      await expect(p, "at its own address").toHaveURL(new RegExp(`${href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
+      await expect(note, "and the line leaves with the move").toHaveCount(0);
+    } finally {
+      clearTimeout(timer);
+      release();
+      await p.unroute(page);
+    }
+  };
+}
+
+/** What a part's try says when it comes back without the part: that a new render still couldn't read it, or that the
+ * site gave back the copy of the page it keeps, and from when. */
+export const TRIED_AGAIN = /^Tried again at \d\d:\d\d:\d\d: (the page came back read afresh at \d\d:\d\d:\d\d, and it couldn.t be read then either|the site gave back its copy of this page from \d\d:\d\d:\d\d, which it keeps 30 seconds before it asks the index again)\.$/;
+
+/** A part that couldn't be read, tried again from its button: the page is read again, and the part says when, and what
+ * came back. */
+async function partTriedAgain(p: Tab) {
+  const part = p.locator('[data-state="partial"]').first();
+  await expect(part.getByRole("status"), "its live region is there before it speaks").toBeAttached();
+  await part.getByRole("button", { name: "Try again" }).click();
+  await expect(part.getByRole("status"), "a try that comes back without the part says when it was, and why").toHaveText(TRIED_AGAIN, { timeout: 20_000 });
+  await expect(part.getByRole("button", { name: "Try again" }), "and can be tried again").toBeEnabled();
+}
+
+/**
+ * A page with nothing to show while the index doesn't answer stays as it is: its document loads once, however long it
+ * waits (a read of a page that answers with an error would have Next load the whole document again), and a try the
+ * reader makes that the server doesn't answer either says when it was.
+ */
+async function downStays(p: Tab) {
+  let loads = 0;
+  const loaded = () => loads++;
+  p.on("domcontentloaded", loaded);
+  try {
+    await p.waitForTimeout(8000);
+    expect(loads, "the page doesn't load itself again").toBe(0);
+    await p.getByRole("button", { name: "Try again now" }).click();
+    await expect(p.getByText(/^Tried at \d\d:\d\d:\d\d; still not answering\./), "a try the server doesn't answer says when it was").toBeVisible({ timeout: 20_000 });
+    expect(loads, "nor for a try").toBe(0);
+  } finally {
+    p.off("domcontentloaded", loaded);
+  }
+}
+
+/** The search's own read turned away as the index not answering, then let through: the search says so, and offers to
+ * search again, which finds what it finds. */
+async function findDown(p: Tab) {
+  await p.route(/\/api\/find\?/, (r) => r.fulfill({ json: { state: "down" }, headers: { "Cache-Control": "no-store" } }));
+}
+async function findAgain(p: Tab) {
+  await p.unroute(/\/api\/find\?/);
+  await p.getByRole("button", { name: "Search again" }).click();
+  await expect(p.getByRole("heading", { name: "Search can't be read right now" }), "a search the index answers takes the state's place").toHaveCount(0, { timeout: 20_000 });
+}
+
 export const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
 
 export const PAGES: Row[] = [
@@ -2850,7 +3035,15 @@ export const PAGES: Row[] = [
   { name: "talk", path: (s) => `${s.base}/talk`, landmark: tab("Talk") },
   // Each swarm page that follows its swarm's events, handed events of the test's own (e2e/live.mts): it changes in
   // place, with no read of the page.
-  { name: "tasks, live", path: (s) => s.handle === "newborn" && `${s.base}/tasks`, landmark: tab("Tasks"), before: holdFeed, act: boardLive },
+  // The tasks the test's feed brings aren't in the fake index: a row of one that takes focus fetches its page, a 404.
+  {
+    name: "tasks, live",
+    path: (s) => s.handle === "newborn" && `${s.base}/tasks`,
+    landmark: tab("Tasks"),
+    before: holdFeed,
+    act: boardLive,
+    allow: /^Failed to load resource: the server responded with a status of 404 \(Not Found\) https?:\/\/[^/]+\/s\/[^/]+\/newborn\/tasks\/t-feed\d+\?_rsc=/,
+  },
   { name: "task, live", path: (s) => s.handle === "newborn" && `${s.base}/tasks/${OPEN_TASK}`, landmark: h1(), before: holdFeed, act: all(taskLive, taskReadSoon) },
   { name: "tasks, a stream cut at every hello", path: (s) => s.handle === "newborn" && `${s.base}/tasks`, landmark: tab("Tasks"), act: streamCut },
   { name: "agents, live", path: (s) => s.handle === "newborn" && `${s.base}/agents`, landmark: tab("Agents"), before: holdFeed, act: agentsLive },
@@ -2858,6 +3051,22 @@ export const PAGES: Row[] = [
   { name: "code head, live", path: (s) => s.handle === "newborn" && !old && code(s), landmark: tab("Code"), before: holdFeed, act: headLive },
   { name: "history, live", path: (s) => s.handle === "newborn" && `${s.base}/history`, landmark: tab("Time machine"), before: holdFeed, act: historyLive },
   { name: "days, live", path: (s) => s.handle === "newborn" && !old && `${s.base}/days`, landmark: heading("Day by day"), before: holdFeed, act: daysLive },
+  // Since your last visit: named from a read the same for every reader, the visit's time kept in the browser alone.
+  {
+    name: "overview, since your last visit",
+    path: (s) => s.handle === "big" && !old && s.base,
+    landmark: (p) => p.getByRole("region", { name: /^Since your last visit/ }),
+    before: visitedAgo("big", 3),
+    act: sinceLive,
+  },
+  {
+    name: "overview, since your last visit to a newborn swarm",
+    path: (s) => s.handle === "newborn" && !old && s.base,
+    landmark: (p) => p.getByRole("region", { name: /^Since your last visit/ }),
+    before: visitedAgo("newborn", 8),
+    says: /Since your last visit \d+ h ago: [\s\S]*Today's report/,
+  },
+  { name: "overview, a first visit", path: (s) => s.handle === "big" && s.base, landmark: tab("Overview"), lacks: /Since your last visit/ },
   { name: "today, live", path: (s) => s.handle === "big" && !old && `${s.base}/days/${s.today}`, landmark: h1(), before: holdFeed, act: todayLive },
   { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Decisions") },
   { name: "integrity", path: (s) => `${s.base}/integrity`, landmark: tab("Checks"), act: guardsNamed },
@@ -3001,6 +3210,21 @@ export const PAGES: Row[] = [
   { name: "agent named __proto__", path: (s) => s.handle === "big" && `${s.base}/agents/__proto__`, landmark: h1("__proto__") },
   { name: "agent who left", path: (s) => !!s.left && `${s.base}/agents/${enc(s.left)}`, landmark: h1(), old: 404 },
   { name: "agent, the lines it holds", path: (s) => !!s.writer && `${s.base}/agents/${enc(s.writer)}`, landmark: h1(), act: heldLines },
+  { name: "agent's record, the busiest", path: (s) => !!s.busiest && `${s.base}/agents/${enc(s.busiest)}`, landmark: h1(), slow: true, act: agentRecord },
+  {
+    name: "agent's record, no work yet",
+    path: (s) => s.handle === "empty" && `${s.base}/agents/founder`,
+    landmark: h1("founder"),
+    says: /None of its work has been accepted yet[\s\S]*How it runs[\s\S]*Turn limit/,
+  },
+  { name: "agent's record, one who left", path: (s) => !!s.left && `${s.base}/agents/${enc(s.left)}`, landmark: h1(), old: 404, says: old ? undefined : /which it has since left|removed by a vote/ },
+  { name: "agent's embed", path: (s) => `/embed/${HOST}/${s.handle}/agents/${enc(s.busiest ?? s.agent)}`, landmark: h1() },
+  { name: "agent's embed, an agent named __proto__", path: (s) => s.handle === "big" && `/embed/${HOST}/big/agents/__proto__`, landmark: h1("__proto__") },
+  { name: "agent's embed, not there", path: `/embed/${HOST}/big/agents/no-such-agent`, landmark: h1("No such agent") },
+  { name: "agent across swarms", path: "/agents/founder", landmark: h1(/founder/), says: old ? /doesn.t list an agent id.s swarms/ : /A member by this id in \d+ swarms[\s\S]*may be one agent or two/ },
+  { name: "agent across swarms, named __proto__", path: "/agents/__proto__", landmark: h1(/__proto__/) },
+  { name: "agent across swarms, constructor", path: "/agents/constructor", landmark: h1(/constructor/) },
+  { name: "agent across swarms, an id no swarm has", path: (s) => !old && s.handle === "big" && "/agents/no-such-agent", status: 404, landmark: notFound },
   { name: "folder", path: (s) => !!s.folder && code(s, s.folder), landmark: tab("Code"), old: 404, act: apart },
   { name: "file", path: (s) => !!s.file && code(s, s.file), landmark: tab("Code"), old: 404, act: apart },
   { name: "Lean file", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre" },
@@ -3162,6 +3386,37 @@ export const PAGES: Row[] = [
   { name: "today", path: (s) => s.handle === "big" && `${s.base}/days/${s.today}`, landmark: h1(), old: 404 },
   { name: "day before the swarm", path: (s) => s.handle === "newborn" && `${s.base}/days/2000-01-01`, status: 404, landmark: notFound },
   { name: "day that isn't one", path: `/s/${HOST}/big/days/2026-02-30`, status: 404, landmark: notFound },
+  // Today's report, and each week's: every part of a busy day told from the log, a quiet day saying so plainly.
+  // An index without the timeline has no days to tell, and today's page, a tab of every swarm, says so.
+  {
+    name: "today's report",
+    path: (s) => s.handle === "big" && `${s.base}/today`,
+    landmark: h1(),
+    slow: true,
+    says: old ? TODAY_OLD : /Today's results[\s\S]*Accepted[\s\S]*by the problem each names[\s\S]*New declarations[\s\S]*Debates[\s\S]*Who did what[\s\S]*Today so far, against yesterday[\s\S]*Open and waiting now/,
+    act: old ? undefined : namesWhole,
+  },
+  {
+    name: "today's report, a quiet day",
+    path: (s) => s.handle === "empty" && `${s.base}/today`,
+    landmark: h1(),
+    says: old ? TODAY_OLD : /Nothing accepted yet today\.[\s\S]*No change to the code was accepted today\.[\s\S]*Nothing was sent back today, and no thread drew three messages or more\./,
+    lacks: /Today's results/,
+  },
+  { name: "today's report of a newborn swarm", path: (s) => s.handle === "newborn" && `${s.base}/today`, landmark: h1(), says: old ? TODAY_OLD : /Who did what/ },
+  { name: "week", path: (s) => `${s.base}/weeks/${s.week}`, landmark: h1(), old: 404, slow: true, says: old ? undefined : /Week \d+ of \d{4}[\s\S]*this week so far/ },
+  {
+    name: "a week gone by",
+    path: (s) => !!s.lastWeek && `${s.base}/weeks/${s.lastWeek}`,
+    landmark: h1(),
+    old: 404,
+    slow: true,
+    says: old ? undefined : /The week's results[\s\S]*Accepted[\s\S]*(Against the week before|there is no week before)[\s\S]*Open and waiting as the week ended/,
+  },
+  { name: "weeks", path: (s) => `${s.base}/weeks`, landmark: heading("Week by week"), says: old ? /can't be told from this index yet/ : /Work accepted each week[\s\S]*Every week/ },
+  { name: "week that isn't one", path: `/s/${HOST}/big/weeks/2026-W54`, status: 404, landmark: notFound },
+  { name: "week before the swarm", path: (s) => s.handle === "newborn" && `${s.base}/weeks/2000-W01`, status: 404, landmark: notFound },
+  { name: "week of a password swarm", path: `/s/${HOST}/locked/weeks`, landmark: heading("Only the catalog entry is public"), lacks: /Week by week/ },
   // A swarm's milestones, told by template from its log, each with a page and a picture of its own, and an agent's card.
   { name: "milestones", path: (s) => `${s.base}/milestones`, landmark: heading(/^Its (firsts|story starts here)/), says: /The story/ },
   { name: "milestones, where the work is", path: (s) => s.handle === "big" && `${s.base}/milestones`, landmark: heading(/^Its firsts/), says: /For the work itself, read its [\d,]+ accepted tasks?/, act: pointsToWork },
@@ -3173,6 +3428,18 @@ export const PAGES: Row[] = [
     says: old ? /Still to come/ : /The first accepted work[\s\S]*The first work sent back[\s\S]*Still to come/,
   },
   { name: "milestones of a password swarm", path: `/s/${HOST}/locked/milestones`, landmark: heading("Only the catalog entry is public"), lacks: /Its firsts/ },
+  // What a swarm has achieved: every accepted result in its task's words, by the Erdős problem it names, a page each.
+  { name: "results", path: (s) => s.handle !== "empty" && `${s.base}/results`, landmark: heading(/^[\d,]+ (results? on [\d,]+ Erdős problems?|accepted results?)$/), says: /did it · [^ ]+ checked it/ },
+  { name: "results, by problem", path: (s) => s.handle === "big" && `${s.base}/results`, landmark: heading(/^[\d,]+ results on [\d,]+ Erdős problems$/), says: /Every problem, by number[\s\S]*Latest results[\s\S]*Beyond the problems/, act: resultsFilter },
+  { name: "results of an empty swarm", path: (s) => s.handle === "empty" && `${s.base}/results`, landmark: heading("No results yet"), says: /Nothing accepted yet/, lacks: /Latest results/ },
+  { name: "results of a password swarm", path: `/s/${HOST}/locked/results`, landmark: heading("Only the catalog entry is public"), lacks: /No results yet/ },
+  { name: "results of a problem", path: (s) => s.handle === "big" && `${s.base}/results/${problemOf(s)}`, landmark: heading(/^Erdős Problem #\d+$/), says: /Who did the work[\s\S]*Every result on #\d+/, act: resultDeclarations },
+  { name: "results beyond the problems", path: (s) => s.handle === "big" && `${s.base}/results/other`, landmark: heading("Other accepted work"), says: /its agents did and their peers accepted that name no Erdős problem/, act: resultsFilter },
+  { name: "results of a swarm whose tasks name no problem", path: (s) => s.handle === "newborn" && `${s.base}/results/other`, landmark: heading("Accepted work"), says: new RegExp(PRIZED.replace(/[$()]/g, "\\$&")) },
+  { name: "results of a problem no title names", path: `/s/${HOST}/big/results/9999`, status: 404, landmark: notFound },
+  { name: "results of a problem, written another way", path: (s) => s.handle === "big" && `${s.base}/results/0${problemOf(s)}`, status: 404, landmark: notFound },
+  { name: "results past their last page", path: `/s/${HOST}/big/results/other/2`, status: 404, landmark: notFound },
+  { name: "results of a password swarm's problem", path: `/s/${HOST}/locked/results/1`, status: 404, landmark: notFound },
   {
     name: "milestone",
     path: (s) => `${s.base}/milestones/started`,
@@ -3242,10 +3509,15 @@ export const PAGES: Row[] = [
   { name: "image of a task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/opengraph-image`, fetch: "png" },
   { name: "image of an agent", path: (s) => `${s.base}/agents/${enc(s.agent)}/opengraph-image`, fetch: "png", down: 500 },
   { name: "image of a day", path: (s) => `${s.base}/days/${s.day}/opengraph-image`, fetch: "png" },
+  { name: "image of a week", path: (s) => `${s.base}/weeks/${s.week}/opengraph-image`, fetch: "png" },
   { name: "image of a file's life", path: (s) => s.handle === "big" && `${s.base}/code/${enc(s.repo!)}/life-card/${LIFE.growth}`, fetch: "png", old: 404 },
   { name: "image of a file's life through its deletion", path: (s) => s.handle === "big" && `${s.base}/code/${enc(s.repo!)}/life-card/${LIFE.again}`, fetch: "png", old: 404, cache: /^public, max-age=600,/ },
   { name: "image of a life the head hasn't", path: (s) => s.handle === "big" && `${s.base}/code/${enc(s.repo!)}/life-card/no/such.lean`, fetch: "png", status: 404, old: 404 },
   { name: "image of milestones", path: (s) => `${s.base}/milestones/opengraph-image`, fetch: "png", down: 500 },
+  { name: "image of results", path: (s) => `${s.base}/results/opengraph-image`, fetch: "png", down: 500 },
+  { name: "image of a problem's results", path: (s) => s.handle === "big" && `${s.base}/results/${problemOf(s)}/opengraph-image`, fetch: "png", down: 500 },
+  { name: "image of results beyond the problems", path: (s) => s.handle !== "empty" && `${s.base}/results/other/opengraph-image`, fetch: "png", down: 500 },
+  { name: "image of a problem no title names", path: `/s/${HOST}/big/results/9999/opengraph-image`, fetch: "png", status: 404, down: 500 },
   { name: "image of a milestone", path: (s) => `${s.base}/milestones/started/opengraph-image`, fetch: "png", down: 500 },
   { name: "image of a record", path: (s) => s.handle !== "empty" && `${s.base}/milestones/fastest-claim-to-accept/opengraph-image`, fetch: "png", down: 500 },
   { name: "image of an agent's card", path: (s) => `${s.base}/agents/${enc(s.agent)}/card/opengraph-image`, fetch: "png", down: 500 },
@@ -3280,6 +3552,9 @@ export const PAGES: Row[] = [
   { name: "feed", path: (s) => `${s.base}/feed.xml`, fetch: "xml", down: 502 },
   { name: "feed of an agent", path: (s) => `${s.base}/agents/${enc(s.agent)}/feed.xml`, fetch: "xml", down: 502 },
   { name: "feed of a task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/feed.xml`, fetch: "xml", down: 502 },
+  { name: "feed of results", path: (s) => `${s.base}/results/feed.xml`, fetch: "xml", down: 502, cache: /^public, max-age=300,/ },
+  { name: "feed of days", path: (s) => `${s.base}/days/feed.xml`, fetch: "xml", old: 404, down: 502, cache: /^public, max-age=300,/ },
+  { name: "feed of weeks", path: (s) => `${s.base}/weeks/feed.xml`, fetch: "xml", old: 404, down: 502, cache: /^public, max-age=300,/ },
   { name: "an agent for My agents", path: (s) => `/api/me?${new URLSearchParams({ host: HOST, handle: s.handle, agent: s.agent })}`, fetch: "json" },
   { name: "a swarm's agents for My agents", path: (s) => `/api/me?${new URLSearchParams({ host: HOST, handle: s.handle })}`, fetch: "json" },
   { name: "a dataset as CSV", path: (s) => `/data/s/${HOST}/${s.handle}/tasks.csv`, fetch: "csv", down: 500 },
@@ -3295,6 +3570,56 @@ export const PAGES: Row[] = [
   { name: "sitemap of the site's own pages", path: "/sitemaps/site.xml", fetch: "xml" },
   { name: "sitemap of a swarm's pages", path: (s) => `/sitemaps/s/${HOST}/${s.handle}/pages.xml`, fetch: "xml", down: 500 },
   { name: "sitemap of a swarm's tasks", path: (s) => !!s.task && `/sitemaps/s/${HOST}/${s.handle}/tasks.xml`, fetch: "xml", down: 500 },
+  // Every state designed (docs/ux-states.md), each kind on a page that stands for its kind: nothing there yet, a move
+  // the server holds a moment and past three seconds, a part the index didn't answer while the rest shows, and a page
+  // the index can't give at all, from the server and from the browser. The 503 and down modes are the whole index down.
+  {
+    name: "states: empty, a new swarm's tasks",
+    path: `/s/${HOST}/empty/tasks`,
+    landmark: heading("No tasks yet"),
+    says: /Nothing here yet[\s\S]*A voter writes the swarm.s tasks/,
+    act: (p) => expect(p.getByRole("link", { name: "How a task is made" })).toHaveAttribute("href", "/learn/claims"),
+  },
+  { name: "states: loading, a task the server holds a moment", path: (s) => s.handle === "newborn" && `${s.base}/tasks`, landmark: tab("Tasks"), act: heldMove(1200) },
+  { name: "states: slow, a task the server holds past three seconds", path: (s) => s.handle === "newborn" && `${s.base}/tasks`, landmark: tab("Tasks"), act: heldMove(4500), slow: true },
+  {
+    name: "states: partly read, an agent whose own record didn't answer",
+    path: `/s/${HOST}/${UNANSWERED.swarm}/agents/${UNANSWERED.member}`,
+    landmark: h1(UNANSWERED.member),
+    says: old
+      ? /This agent.s own record, its activity and the tasks it created, needs a newer index/
+      : /This agent.s own record, its activity and the tasks it created, can.t be read right now: the index isn.t ready to answer it yet\. Everything else here was read as usual/,
+    lacks: old ? undefined : /older than the page|from this index|index( serving this page)? doesn.t give|needs a newer index/,
+    // The agent's file map, an image whose tiles are links, is the "agent" row's to check (DEBT).
+    axeSkips: '[role="img"][aria-label^="Treemap of"]',
+    act: old ? undefined : partTriedAgain,
+  },
+  {
+    name: "states: partly read, a task whose own record didn't answer",
+    path: `/s/${HOST}/${UNANSWERED.swarm}/tasks/${UNANSWERED.task}`,
+    landmark: h1(),
+    says: old ? /The task.s full text, thread and code needs a newer index/ : /The task.s full text, thread and code can.t be read right now[\s\S]*The thread comes with the task.s own record, which isn.t shown/,
+    lacks: old ? /older than the page|Nothing logged on it yet/ : /older than the page|from this index|index( serving this page)? doesn.t give|needs a newer index|Nothing logged on it yet/,
+  },
+  {
+    name: "states: down, a declaration the index can't read",
+    path: `/s/${HOST}/${UNANSWERED.swarm}/code/mathlib-swarm/decl/${UNANSWERED.decl}`,
+    status: 500,
+    old: 404,
+    landmark: heading("This declaration can't be read right now"),
+    says: old ? undefined : /Not answering[\s\S]*The index that holds the swarm.s code isn.t answering[\s\S]*It tries again every 30 seconds on its own/,
+    allow: new RegExp(`${RENDER_FAILED.source}|${RENDER_FAILED_FIREFOX.source}`),
+    act: old ? undefined : downStays,
+    slow: true,
+  },
+  {
+    name: "states: down, a search the index doesn't answer",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=lemma`,
+    before: findDown,
+    landmark: heading("Search can't be read right now"),
+    says: /The index isn.t answering\. The swarms keep working/,
+    act: findAgain,
+  },
   // The keyboard layer, in each engine and scheme: its help, its switch, and its keys on the pages they walk.
   { name: "keys, the help and its switch", path: (s) => s.handle === "newborn" && s.base, landmark: tab("Overview"), act: keysHelpAndOff },
   { name: "keys, through the tasks and from one to the next", path: (s) => s.handle === "big" && `${s.base}/tasks`, landmark: tab("Tasks"), act: keysThroughTasks, slow: true },
@@ -3337,6 +3662,14 @@ const NEWBORN = {
 };
 
 /** Each swarm as the index of this run's mode gives it: an older index leaves out what tasks build on, so no plans. */
+/** The ISO 8601 week a moment is in, as a week's address names it: 2026-W50, weeks from Monday, UTC. */
+function isoWeek(t: number) {
+  const day = new Date(t);
+  const thursday = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()) + (3 - ((day.getUTCDay() + 6) % 7)) * 86_400_000;
+  const year = new Date(thursday).getUTCFullYear();
+  return `${year}-W${String(Math.floor((thursday - Date.UTC(year, 0, 1)) / (7 * 86_400_000)) + 1).padStart(2, "0")}`;
+}
+
 export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
   const swarm = data.swarms.find((s) => s.summary.handle === handle)!;
   const { id, detail, map, repo, gone, rebased, bridged } = swarm;
@@ -3360,6 +3693,7 @@ export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
     plan: d.task_list.find((t) => !(t.refs ?? []).some((r) => r !== t.id) && d.task_list.some((u) => u.id !== t.id && u.refs?.includes(t.id)))?.id,
     agent: (d.member_list.find((m) => /[<>]/.test(m.id)) ?? d.member_list.at(-1)!).id,
     writer: d.task_list.find((t) => t.status === "accepted" && t.repo && t.worker && (map?.files ?? []).some((f) => f.author === t.worker))?.worker,
+    busiest: [...d.member_list].sort((a, b) => b.accepted - a.accepted).find((m) => m.accepted > 0)?.id,
     members: d.member_list.length,
     left: gone?.[0]?.id,
     repo: repo?.name,
@@ -3375,6 +3709,8 @@ export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
     lifePinned: handle === "big" ? lifeBetween(provSteps(data, swarm), detail.task_list, LIFE.growth) : undefined,
     day: new Date(started + (handle === "big" ? 3 * 86_400_000 : 0)).toISOString().slice(0, 10),
     today: data.now.toISOString().slice(0, 10),
+    week: isoWeek(data.now.getTime()),
+    lastWeek: handle === "big" ? isoWeek(data.now.getTime() - 7 * 86_400_000) : undefined,
     resubmitted:
       handle === RESUBMITTED.swarm
         ? {

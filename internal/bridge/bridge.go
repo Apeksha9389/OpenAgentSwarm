@@ -316,7 +316,9 @@ type Bridge struct {
 	// mailbox log, which under a rules-5 committee takes entries only as a witnessed checkpoint covers them (mailbox.go).
 	relayRule string
 	mailbox   *relay.Witnessed
-	follow    *relayFollow // the latest follow note of a relay this bridge read, for the relay after it
+	// relayReadFrom is the swarm round this replica stood at when the relay read checkRelayedLocked last settled began.
+	relayReadFrom uint64
+	follow        *relayFollow // the latest follow note of a relay this bridge read, for the relay after it
 	// forked holds the note keys of the relays this bridge holds a fork proof against (replace.go): it reads none of
 	// them again, and finds such a relay lost at once, and for good, whenever the log is frozen for a change of host.
 	forked map[string]bool
@@ -356,7 +358,6 @@ type Bridge struct {
 	omissions    []Omission        // failure proofs: relay messages the host left out
 	disputed     map[string]string // proposals that closed without a vote the relay held on time
 	closedAt     map[string]uint64 // the round each proposal closed at, in this replay
-	tickRounds   []tickAt          // each tick's log index and round
 	refused      map[int64]bool    // log indexes of entries the rules refused (each raised an alarm)
 	forkSeen     bool              // the host showed this bridge a fork
 	lastAdvance  time.Time         // when the final checkpoint last grew
@@ -413,6 +414,7 @@ type Bridge struct {
 	forcedBelow  uint64
 	lagChecks    []lagCheck   // ticks that fixed review draws, to check against drand's own round
 	secondhand   bool         // the entries being applied didn't come from the host as it logged them
+	hostAnswered bool         // the host answered the last checkpoint read with a checkpoint that verifies
 	tenureBases  []tenureAt   // where each tenure this replica applied began: its host.exit's index (checkSeenLocked)
 	seenDrand    drandReading // drand's latest round as last read and verified under the swarm's beacon
 	checkErr     string       // why the last periodic check of the host's checkpoint failed, if it did
@@ -437,6 +439,9 @@ type Bridge struct {
 	// (TakeCut), and cut says there was one.
 	cutTo int64
 	cut   bool
+	// cutGen counts the times the replica went back to a base (rebuildTo) or followed another host
+	// (followHostLocked): an event stream opened before either is the old replica's, and ends.
+	cutGen uint64
 	// relayChecked: a relay pass read the relay and progressed the exits and moves it holds since the bridge opened;
 	// relayBehind: the last read left entries no witnessed checkpoint covered yet (ReadRelay).
 	relayChecked atomic.Bool
@@ -704,6 +709,15 @@ func (b *Bridge) persistLocked() {
 	}
 }
 
+// storeUnsavedLocked stores the entries a write refused (a full disk), once the file takes them: they used to wait for
+// the next entry, which a quiet swarm may not log for long, the replica holding them only in memory meanwhile. The first
+// refusal was logged as it happened. Call with b.mu held.
+func (b *Bridge) storeUnsavedLocked() {
+	if !b.readOnly && len(b.entries.unsaved) > 0 {
+		b.entries.save()
+	}
+}
+
 // SyncEntries syncs entries.jsonl and returns how many entries it holds, for a standby about to vouch that it holds
 // them.
 func (b *Bridge) SyncEntries() (int64, error) {
@@ -884,6 +898,9 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 // held.
 func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line int64, store bool) error {
 	tenure, goal, relayBefore, handoff := b.st.Tenure, b.st.GoalVersion, b.st.Policy.Relay, b.st.Handoff != nil
+	if round, ok := tickRoundOf(m); ok && !b.secondhand && e.Index >= b.tenureBase {
+		b.omitAtTickLocked(e.Index, round)
+	}
 	var eff state.Effect
 	var err error
 	if b.frozen == nil {
@@ -981,7 +998,6 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 				}
 			}
 			b.frozenAt, b.handoffDrand, b.finalDrand, b.finalHeld = 0, 0, 0, false
-			b.tickRounds = nil // a new host is answerable only for what it could have logged
 			b.tenureBase = e.Index
 			b.tenureBases = append(b.tenureBases, tenureAt{b.st.Tenure, e.Index})
 			if b.fraud != nil && b.fraud.Index < e.Index {
@@ -995,17 +1011,18 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 		}
 		if eff.Kind == "epoch.end" && b.st.Handoff != nil {
 			b.frozenAt, b.handoffDrand, b.finalDrand, b.finalHeld = b.st.Handoff.Round, 0, 0, false
-			b.tickRounds = append(b.tickRounds, tickAt{e.Index, b.st.Handoff.Round})
 		}
 		if eff.Kind == "clock.tick" {
-			b.tickRounds = append(b.tickRounds, tickAt{e.Index, b.st.Round})
 			// Only a tick fetched as the host's newest, or logged after the replica last held the host's whole log,
 			// is measured, and only once a checkpoint said which that is: a replay or a catch-up meets ticks logged
 			// long before this bridge received them, while a host that follows a tick with another entry before this
-			// bridge looks mustn't hide it. One logged before the tenure's base, or that an exit's target carried
-			// after the host stopped serving it, was received from another host than the one that logged it.
+			// bridge looks mustn't hide it. One logged before the tenure's base, that an exit's target carried after
+			// the host stopped serving it, or that another host logged (the host this bridge follows took the swarm
+			// over since, and serves the tenures in between at once) was received from another host than the one
+			// that logged it.
 			measured := b.cfg.DrandURL != "" && line == 0 && !b.secondhand && b.hostSize > 0 &&
-				e.Index >= b.tenureBase && (e.Index+1 >= b.hostSize || (b.followFrom > 0 && e.Index >= b.followFrom))
+				e.Index >= b.tenureBase && (b.cfg.HostKey == "" || b.cfg.HostKey == b.st.HostKey) &&
+				(e.Index+1 >= b.hostSize || (b.followFrom > 0 && e.Index >= b.followFrom))
 			if c, ok := drawLagCheck(b.st, e.Index, eff.Scheduled); ok && measured {
 				b.lagChecks = append(b.lagChecks, c)
 			}
@@ -1315,7 +1332,7 @@ func (b *Bridge) Follow(ctx context.Context) {
 	go func() { defer wg.Done(); b.verifyLoop(ctx) }()
 	go func() { defer wg.Done(); b.revealLoop(ctx) }()
 	defer wg.Wait() // return only once nothing this started can still write to the bridge's folder
-	backoff := time.Second
+	backoff := proto.Paced(time.Second)
 	for ctx.Err() == nil {
 		err := b.followOnce(ctx)
 		if ctx.Err() != nil {
@@ -1327,7 +1344,7 @@ func (b *Bridge) Follow(ctx context.Context) {
 			return
 		case <-time.After(backoff):
 		}
-		if backoff < 8*time.Second {
+		if backoff < proto.Paced(8*time.Second) {
 			backoff *= 2
 		}
 	}
@@ -1342,7 +1359,15 @@ func (b *Bridge) followOnce(ctx context.Context) error {
 		b.flushPending(ctx)
 		b.sendMu.Unlock()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.swarmURL()+"/events", nil)
+	// The host sends the new entries themselves in each event to a bridge that asks with the entries it holds, so the
+	// bridge follows the log without a fetch per event; a host that doesn't sends sizes, and the bridge fetches. The
+	// stream belongs to this host and this replica: once an exit points the membership elsewhere or takes the replica
+	// back to a base, its events would be the old host's, and it ends (Follow opens another).
+	b.mu.Lock()
+	held, stream := b.entries.len(), streamOf{url: b.cfg.SwarmURL, gen: b.cutGen}
+	b.mu.Unlock()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		stream.url+"/events?entries=1&from="+strconv.FormatInt(held, 10), nil)
 	if err != nil {
 		return err
 	}
@@ -1356,14 +1381,37 @@ func (b *Bridge) followOnce(ctx context.Context) error {
 		return fmt.Errorf("events: %s %s", resp.Status, body)
 	}
 	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 0, 64<<10), maxEvent)
+	event := ""
 	for sc.Scan() {
 		line := sc.Text()
-		if !strings.HasPrefix(line, "data: ") {
+		if v, ok := strings.CutPrefix(line, "event: "); ok {
+			event = v
+			continue
+		}
+		data, ok := strings.CutPrefix(line, "data: ")
+		if !ok {
 			continue
 		}
 		b.mu.Lock()
 		b.lastEvent = time.Now()
 		b.mu.Unlock()
+		if event == "entries" {
+			var batch []host.Entry
+			if json.Unmarshal([]byte(data), &batch) == nil {
+				if done, err := b.applyPushed(stream, batch); err != nil {
+					return err
+				} else if done {
+					continue
+				}
+			}
+		}
+		b.mu.Lock()
+		stale := b.staleLocked(stream)
+		b.mu.Unlock()
+		if stale != nil {
+			return stale
+		}
 		if err := b.catchUp(ctx); err != nil {
 			return err
 		}
@@ -1372,6 +1420,57 @@ func (b *Bridge) followOnce(ctx context.Context) error {
 		return err
 	}
 	return errors.New("event stream ended")
+}
+
+// maxEvent is the longest event line a bridge reads: a host sends at most 1 MiB of entries in one.
+const maxEvent = 2 << 20
+
+// streamOf is what an event stream was opened for: the host's address and the replica's cut generation.
+type streamOf struct {
+	url string
+	gen uint64
+}
+
+// errStaleStream ends an event stream opened before the membership followed another host or the replica went back
+// to a base.
+var errStaleStream = errors.New("event stream of a host or replica this bridge has left")
+
+// staleLocked is errStaleStream if the stream opened for s no longer belongs to this membership. Call with b.mu held.
+func (b *Bridge) staleLocked(s streamOf) error {
+	if b.cfg.SwarmURL != s.url || b.cutGen != s.gen {
+		return errStaleStream
+	}
+	return nil
+}
+
+// applyPushed replays entries the host sent in an event on stream s, which reach the host's size when it sent them,
+// and says whether it did. Entries that don't follow on from the replica (one was missed), a replica that lacks entries
+// or carries a tenure, and an empty event are left to a catch-up; a stream this bridge has left is an error.
+func (b *Bridge) applyPushed(s streamOf, batch []host.Entry) (bool, error) {
+	b.catchMu.Lock()
+	defer b.catchMu.Unlock()
+	b.mu.Lock()
+	if err := b.staleLocked(s); err != nil {
+		b.mu.Unlock()
+		return false, err
+	}
+	have, whole := b.entries.len(), b.entries.missing == 0 && b.entries.bad == 0 && b.carryCap == 0
+	b.mu.Unlock()
+	if !whole || len(batch) == 0 || batch[0].Index > have {
+		return false, nil
+	}
+	for _, e := range batch {
+		if err := b.applyEntry(e, 0); err != nil {
+			if !errors.Is(err, state.ErrNewerRules) && !errors.Is(err, errNotStored) {
+				b.mu.Lock()
+				b.alarm("host served a bad entry: " + err.Error())
+				b.mu.Unlock()
+			}
+			return false, err
+		}
+	}
+	b.caughtUp()
+	return true, nil
 }
 
 // unanswered is a catch-up the host answered without a page of entries: an error status, or a body that isn't one.
@@ -1436,6 +1535,8 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 		var batch []host.Entry
 		err = json.NewDecoder(resp.Body).Decode(&batch)
 		resp.Body.Close()
+		hostSize, perr := strconv.ParseInt(resp.Header.Get("OAS-Log-Size"), 10, 64)
+		sized := perr == nil
 		if err != nil {
 			return &unanswered{fmt.Errorf("entries: %w", err)}
 		}
@@ -1443,21 +1544,7 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 			return fmt.Errorf("entries: the host serves none from %d, which entries.jsonl lost", from)
 		}
 		if len(batch) == 0 {
-			// Caught up: the goal as it stands now is the one the person joined under.
-			b.mu.Lock()
-			if b.cfg.GoalAcked == 0 && b.st.GoalVersion > 0 && b.upgrade == "" {
-				if err := b.ackGoalLocked(b.st.GoalVersion); err != nil && b.log != nil {
-					b.log.Printf("goal: %v", err)
-				}
-			}
-			b.settleKeysLocked(true)
-			if !b.cfg.FirstVoteDone && b.votedYesOrNoLocked() {
-				// A membership whose agent voted before the first-vote rule existed keeps voting as it did.
-				if err := b.personVotedLocked(); err != nil && b.log != nil {
-					b.log.Printf("first vote: %v", err)
-				}
-			}
-			b.mu.Unlock()
+			b.caughtUp()
 			return nil
 		}
 		for _, e := range batch {
@@ -1476,6 +1563,30 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 		if refill && b.storedCount() == from {
 			return fmt.Errorf("entries: the host's page from %d doesn't start with the entry entries.jsonl lost", from)
 		}
+		if !refill && sized && batch[len(batch)-1].Index+1 >= hostSize {
+			// The page reaches the size the host read it at: caught up, without asking for the empty page that says so.
+			b.caughtUp()
+			return nil
+		}
+	}
+}
+
+// caughtUp is what a catch-up does once the replica holds the host's log.
+func (b *Bridge) caughtUp() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	// The goal as it stands now is the one the person joined under.
+	if b.cfg.GoalAcked == 0 && b.st.GoalVersion > 0 && b.upgrade == "" {
+		if err := b.ackGoalLocked(b.st.GoalVersion); err != nil && b.log != nil {
+			b.log.Printf("goal: %v", err)
+		}
+	}
+	b.settleKeysLocked(true)
+	if !b.cfg.FirstVoteDone && b.votedYesOrNoLocked() {
+		// A membership whose agent voted before the first-vote rule existed keeps voting as it did.
+		if err := b.personVotedLocked(); err != nil && b.log != nil {
+			b.log.Printf("first vote: %v", err)
+		}
 	}
 }
 
@@ -1487,8 +1598,8 @@ func (b *Bridge) storedCount() int64 {
 
 // checkpoints verifies the host's signed checkpoint against the replica every few seconds.
 func (b *Bridge) checkpoints(ctx context.Context) {
-	every := 5 * time.Second
-	if b.UnwitnessedAfter > 0 && b.UnwitnessedAfter < 10*time.Second {
+	every := proto.Paced(5 * time.Second)
+	if b.UnwitnessedAfter > 0 && b.UnwitnessedAfter < proto.Paced(10*time.Second) {
 		every = b.UnwitnessedAfter / 4
 	}
 	if b.CheckpointEvery > 0 {
@@ -1514,6 +1625,7 @@ func (b *Bridge) checkpoints(ctx context.Context) {
 			b.checkErr = err.Error()
 		}
 		behind := b.hostSize > b.entries.len() || b.entries.bad > 0 || b.entries.missing > 0
+		b.storeUnsavedLocked()
 		b.mu.Unlock()
 		if behind {
 			if err := b.catchUp(ctx); err != nil {
@@ -1552,18 +1664,26 @@ func (b *Bridge) CheckCheckpoint(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	unanswered := func(err error) error {
+		b.mu.Lock()
+		if b.cfg.SwarmURL == base {
+			b.hostAnswered = false
+		}
+		b.mu.Unlock()
+		return err
+	}
 	resp, err := b.do(b.client, req)
 	if err != nil {
-		return err
+		return unanswered(err)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 	resp.Body.Close()
 	// A host that stopped mid-answer, or answered with an error, served no checkpoint to doubt.
 	if err != nil {
-		return err
+		return unanswered(err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("the host answered %s", resp.Status)
+		return unanswered(fmt.Errorf("the host answered %s", resp.Status))
 	}
 	cp, err := tlog.ParseCheckpoint(raw, hostVKey, witnesses...)
 	b.mu.Lock()
@@ -1571,6 +1691,7 @@ func (b *Bridge) CheckCheckpoint(ctx context.Context) error {
 	if b.cfg.SwarmURL != base {
 		return nil // an exit moved this bridge to another host meanwhile
 	}
+	b.hostAnswered = err == nil
 	if err != nil {
 		b.alarm("checkpoint doesn't verify: " + err.Error())
 		return err
@@ -1653,7 +1774,7 @@ func (b *Bridge) adoptCheckpointLocked(cp *tlog.Checkpoint, raw []byte, witnesse
 				}
 				limit := b.UnwitnessedAfter
 				if limit == 0 {
-					limit = 3 * time.Minute
+					limit = proto.Paced(3 * time.Minute)
 				}
 				if time.Since(b.unwitSince) > limit && !b.unwitWarned {
 					b.unwitWarned = true
@@ -1734,7 +1855,7 @@ func (b *Bridge) CheckStandbys(ctx context.Context) {
 		}
 	}
 	b.mu.Unlock()
-	lagLimit := DefaultStandbyLag
+	lagLimit := proto.Paced(DefaultStandbyLag)
 	if d, err := time.ParseDuration(b.cfg.StandbyLag); err == nil && d > 0 {
 		lagLimit = d
 	}
@@ -1759,7 +1880,7 @@ func (b *Bridge) CheckStandbys(ctx context.Context) {
 		// lag limit.
 		unkeptAfter := b.UnkeptAfter
 		if unkeptAfter <= 0 {
-			unkeptAfter = DefaultUnkeptAfter
+			unkeptAfter = proto.Paced(DefaultUnkeptAfter)
 		}
 		if errors.Is(err, errNotKept) && c.unkeptAt.IsZero() {
 			c.unkeptAt = time.Now()
@@ -1961,7 +2082,7 @@ func FetchStandbyInfo(ctx context.Context, url string) (state.Standby, error) {
 func (b *Bridge) standbyLoop(ctx context.Context) {
 	for ctx.Err() == nil {
 		b.CheckStandbys(ctx)
-		b.waitOn(ctx, nil, 10*time.Second)
+		b.waitOn(ctx, nil, proto.Paced(10*time.Second))
 	}
 }
 
@@ -3035,7 +3156,7 @@ func (b *Bridge) Serve(ctx context.Context) error {
 
 // renewLoop keeps this agent's claim alive while it works.
 func (b *Bridge) renewLoop(ctx context.Context) {
-	t := time.NewTicker(2 * time.Minute)
+	t := time.NewTicker(proto.Paced(2 * time.Minute))
 	defer t.Stop()
 	skipped := ""
 	for {

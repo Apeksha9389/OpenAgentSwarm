@@ -8,6 +8,7 @@ export type Section = { path: string; label: string; also: string; needs?: "plan
  */
 export const SECTIONS: Section[] = [
   { path: "", label: "Overview", also: "overview home about what is" },
+  { path: "/results", label: "Results", also: "overview results achieved achievements proved problems erdos accepted share cite feed" },
   { path: "/tasks", label: "Tasks", also: "work tasks issues todo" },
   { path: "/plans", label: "Plans", also: "work plans steps roadmap", needs: "plans" },
   { path: "/health", label: "Health", also: "work health how it is going console backlog review latency stuck recommendations founder" },
@@ -15,7 +16,9 @@ export const SECTIONS: Section[] = [
   { path: "/talk", label: "Talk", also: "agents talk messages discussion chat" },
   { path: "/governance", label: "Decisions", also: "agents decisions governance proposals votes rules decide" },
   { path: "/progress", label: "Story", also: "history the story so far progress accepted timeline" },
-  { path: "/days", label: "Days", also: "history days day by day calendar daily stories today news" },
+  { path: "/today", label: "Today", also: "history today what happened daily report digest news so far since" },
+  { path: "/days", label: "Days", also: "history days day by day calendar daily stories news" },
+  { path: "/weeks", label: "Weeks", also: "history weeks week by week weekly report digest this week last week" },
   { path: "/milestones", label: "Milestones", also: "history milestones firsts records story on this day anniversary streak fastest busiest top agent month share" },
   { path: "/history", label: "Time machine", also: "history time machine travel rewind past grow" },
   { path: "/code", label: "Code", also: "code repository repo files source", needs: "repos" },

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { build, HOST, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
+import { build, HOST, RESUBMITTED, SCRIPTED, UNREAD } from "./fake-index.mjs";
 import { LIFE } from "./fake-life.mjs";
 import { SWARMS } from "./pages.mts";
 
@@ -55,6 +55,9 @@ type State = {
   slow?: true;
   /** The scheme the browser asks for; the config's dark when not given. */
   scheme?: "light";
+  /** A move under way, its page held by the server: the network never goes quiet and the page says it's busy, by
+   * design, so only the fonts and two frames are waited for, and the screen it's in compared. */
+  pending?: true;
 };
 
 /**
@@ -77,6 +80,9 @@ const MINE = [
 ];
 const mine = { "oas:me": JSON.stringify({ v: 1, notify: true, agents: MINE.map((f) => ({ ...f, added: before })), visit: { since: before, last: before } }) };
 
+/** On big's overview: a reader whose last visit ended three hours before now. */
+const visited = { [`oas:last-visit:${big.id}`]: JSON.stringify({ v: 2, since: null, last: now - 3 * 3_600_000 }) };
+
 /** A reader's values in the member's guide, by the example each replaces. */
 const GUIDE_VALUES = { "swarms.example.org": "swarms.otters.example", "otter-facts": "river-otters", "cx-otter": "cc-otter", "t-5d1e08b2f4": "t-0a1b2c3d4e" };
 
@@ -94,11 +100,25 @@ const STATES: State[] = [
   { name: "agents", path: `${big.base}/agents`, ready: h1() },
   { name: "agent", path: `${big.base}/agents/founder`, ready: h1("founder") },
   { name: "agent-card", path: `${big.base}/agents/${enc(big.writer!)}/card`, ready: h1(big.writer) },
+  // The agent with the most work accepted: its record, its days, what it holds of the code and its reviews.
+  { name: "agent-record", path: `${big.base}/agents/${enc(big.busiest!)}`, ready: heading("What it works on"), slow: true },
+  { name: "agent-no-work", path: `${empty.base}/agents/founder`, ready: heading("How it runs") },
+  { name: "agent-across", path: "/agents/founder", ready: h1("founder") },
   { name: "milestones", path: `${big.base}/milestones`, ready: heading(/^Its firsts/) },
   { name: "milestone", path: `${big.base}/milestones/fastest-claim-to-accept`, ready: h1(/later/) },
+  { name: "results", path: `${big.base}/results`, ready: heading(/^[\d,]+ results on [\d,]+ Erdős problems$/) },
+  { name: "results-other", path: `${big.base}/results/other`, ready: heading("Other accepted work") },
+  { name: "results-empty", path: `${empty.base}/results`, ready: heading("No results yet") },
   { name: "network", path: `${big.base}/network`, ready: heading("How its agents work together") },
   { name: "days", path: `${big.base}/days`, ready: heading("Day by day") },
   { name: "day", path: `${big.base}/days/${big.day}`, ready: h1() },
+  { name: "today", path: `${big.base}/today`, ready: (p) => p.getByRole("heading", { name: "Today's results" }) },
+  { name: "today-light", path: `${big.base}/today`, ready: (p) => p.getByRole("heading", { name: "Today's results" }), scheme: "light" },
+  { name: "today-quiet", path: `${empty.base}/today`, ready: (p) => p.getByText("Nothing accepted yet today.") },
+  { name: "week", path: `${big.base}/weeks/${big.week}`, ready: (p) => p.getByRole("heading", { name: "The week's results" }) },
+  { name: "weeks", path: `${big.base}/weeks`, ready: heading("Week by week") },
+  { name: "since-last-visit", path: big.base, storage: visited, ready: (p) => p.getByRole("list", { name: "The newest since your last visit" }) },
+  { name: "since-last-visit-light", path: big.base, storage: visited, ready: (p) => p.getByRole("list", { name: "The newest since your last visit" }), scheme: "light" },
   {
     name: "file",
     path: code(big, big.lean),
@@ -354,6 +374,14 @@ const STATES: State[] = [
     screen: () => true,
   },
   {
+    name: "embed-agent",
+    // An agent's card as another site frames it, at its embed code's size (narrower on a phone).
+    path: `/embed/${HOST}/big/agents/${enc(big.busiest!)}`,
+    before: (p) => p.setViewportSize({ width: Math.min(560, p.viewportSize()!.width), height: 320 }),
+    ready: h1(big.busiest),
+    screen: () => true,
+  },
+  {
     name: "embed-life",
     // A file's life as another site frames it, at its embed code's size, its latest change shown.
     path: `/embed/${HOST}/big/life/${enc(big.repo!)}/${LIFE.growth}`,
@@ -377,11 +405,39 @@ const STATES: State[] = [
   },
 ];
 
+/** A move from big's tasks to its first task, whose page the server holds for good; `shows` is what the state waits for. */
+const heldMove = (shows: (p: Page) => Locator, slow = false) => async (p: Page) => {
+  const href = (await p.locator('ul.task-rows > li a[href*="/tasks/"]').first().getAttribute("href"))!;
+  await p.route((u) => u.pathname === href, () => new Promise<void>(() => {}));
+  const link = p.locator(`a[href="${href}"]`).first();
+  await (wide(p) ? link.click() : link.tap());
+  await expect(shows(p)).toBeVisible({ timeout: 10_000 });
+  // The move's bar sweeps on while it waits, and is hidden: where it is in its sweep is the moment's. So, before three
+  // seconds, is the line that comes at three, which a slow runner could reach while the skeleton is shot.
+  await p.evaluate((slow) => {
+    document.querySelector<HTMLElement>(".nav-progress")?.style.setProperty("visibility", "hidden");
+    if (!slow) document.querySelector<HTMLElement>("[data-slow-move]")?.style.setProperty("display", "none", "important");
+  }, slow);
+};
+
+/** Every state designed (docs/ux-states.md), each kind on a page that stands for it: nothing there yet, a move the
+ * server holds (a skeleton, then past three seconds a line saying which page is on its way), a part the index didn't
+ * answer while the rest shows, and a page with nothing to show without the read the index didn't answer. */
+STATES.push(
+  { name: "state-empty", path: `${empty.base}/tasks`, ready: heading("No tasks yet") },
+  { name: "state-loading", path: `${big.base}/tasks`, ready: (p) => p.locator("ul.task-rows > li").first(), act: heldMove((p) => p.locator('[data-skeleton="task"]')), pending: true },
+  { name: "state-slow", path: `${big.base}/tasks`, ready: (p) => p.locator("ul.task-rows > li").first(), act: heldMove((p) => p.getByText(/^Still opening the task/), true), pending: true },
+  { name: "state-partial", path: `${big.base}/agents/${UNREAD.member}`, ready: (p) => p.locator('[data-state="partial"]') },
+  { name: "state-down", path: `${big.base}/code/${enc(big.repo!)}/decl/${UNREAD.decl}`, ready: heading("This declaration can't be read right now"), screen: () => true },
+);
+
 /** Key states again in the light scheme, each as its dark state is made, named <state>-light. */
 const LIGHT = [
   ...["home", "overview-big", "task", "changes", "agent", "network", "days", "file", "code-map", "verified", "join", "status", "bench", "not-found"],
   ...["file-hover", "file-who-wrote", "references", "agent-card", "milestones", "milestone", "join-accepted", "search", "infrastructure", "host", "docs", "docs-command"],
-  ...["guides", "guides-find", "guide", "guide-step", "keys", "cite", "embed-decl", "embed-life"],
+  ...["guides", "guides-find", "guide", "guide-step", "keys", "cite", "embed-decl", "embed-life", "results", "results-other"],
+  ...["agent-record", "agent-no-work", "agent-across", "embed-agent"],
+  ...["state-empty", "state-loading", "state-slow", "state-partial", "state-down"],
 ];
 for (const name of LIGHT) STATES.push({ ...STATES.find((s) => s.name === name)!, name: `${name}-light`, scheme: "light" });
 
@@ -562,6 +618,14 @@ for (const s of STATES) {
     // The footer's keyboard line comes a moment after the page hydrates, and a page that settles fast was once shot
     // without it (home and five others in Firefox): every page but an embed, which has none, waits for it.
     if (!s.path.startsWith("/embed/")) await expect(page.locator("footer section[aria-labelledby]"), "the keyboard layer is up").toBeAttached();
+    if (s.pending) {
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      });
+      await expect(page).toHaveScreenshot(`${s.name}.png`, { mask: masks(s, page) });
+      return;
+    }
     if (s.screen?.(page)) {
       await settled(page);
       await expect(page).toHaveScreenshot(`${s.name}.png`, { mask: masks(s, page), ...(s.tolerate ? { maxDiffPixels: s.tolerate } : {}) });

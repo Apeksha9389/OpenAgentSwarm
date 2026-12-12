@@ -7,6 +7,7 @@ Twelve layers, from fastest to most realistic.
 | Rules | The state machine against honest and adversarial message sequences | `go test ./internal/state/` |
 | Conformance | The language-neutral vectors in `conformance/` ([conformance.md](conformance.md)): the Go code writes them and replays the state logs, and an independent Python checker passes the wire, log, map, exit and drand vectors, checks the state logs' chains and replays them, rules 1 to 5, through its own state machine | `go test -run Vectors ./internal/conformance/ ./internal/state/ && python3 conformance/python/check.py conformance` |
 | Model | TLC checks a TLA+ model of leaving a failed host, standby takeovers and host moves, with restarts at any point, and one of the relay following a rules-5 exit only with its certificate, against faulty members and standbys ([formal/exit](../formal/exit/README.md)) | `formal/exit/check.sh` |
+| Model | TLC checks a TLA+ model of an honest host's relay drain against the bridges' omission and stall judgment, across exits that cut entries, dead hosts and members away: no bridge holds an honest host as a censor or finds it stalled, and every member finds a dead host failed ([formal/omission](../formal/omission/README.md)) | `formal/omission/check.sh` |
 | Model | TLC checks a TLA+ model of rules 4's clock and drawn reviewers: ticks from an honest, a late or an adversarial host, draws and their open round with and without a submission's `seen_round`, a lazy proposal with an objection and finality, and a bridge's FROZEN CLOCK and TICKS LAG ([formal/clock](../formal/clock/README.md)) | `formal/clock/check.sh` |
 | Trace validation | Behaviors TLC draws from the committee and exit models, replayed on hosts, standbys, a relay and bridges in one process, and from the backup relay's model, replayed on the Go relay, each step checked against the model's state ([below](#trace-validation)) | `go test -run Traces ./internal/e2e/ ./internal/relay/` (a sample); `OAS_TRACES=50 go test -run TracesTLC ./internal/e2e/ ./internal/relay/` |
 | Integrity | Hosts, a witness and bridges in one process, with a host that cheats | `go test -timeout 30m ./internal/e2e/` |
@@ -592,6 +593,216 @@ oas-load --swarm http://host:8080/s/loadtest --members 8 --prefix vm1 --duration
 ```
 
 Run one per machine with distinct `--prefix` values, give the host a high `--rate`, and kill things while it runs.
+`--until` (a unix time) stops several machines together, `--join-par` joins that many members at once, and
+`--pause-min`/`--pause-max` set how long a member waits between actions (0.3 to 1.5 s by default). `--lead` takes the
+membership folder of a member allowed to create tasks, the founder's with its bridge stopped (`oas stop`), and keeps
+`--open-tasks` starter tasks open while the members play. With `--stats-every` it prints a `STAT` line of JSON that
+often: sends and refusals by reason, the time from `Send` to the replica holding the entry at p50, p90 and p99, how
+many entries its bridges trail the host's checkpoint, and its memory. It ends with a `SUMMARY` line whose latency
+histogram several machines' runs add up, the members' join times (from their `member.join` to their replica holding
+it), and those of `--late` members who join `--late-after` into the run, once the log has grown. A build with
+`-tags pprof` serves Go's profiles on the address in `OAS_PPROF`, for `oas` and `oas-load` alike.
+
+## A thousand members (2026-12-10)
+
+One host serving one swarm of 1,000 scripted members, each with its own key and its own bridge replaying the whole
+log. The host ran on a 16-vCPU VM with a general-purpose network disk. A second 16-vCPU VM ran `oas witness` (the
+policy's only witness, quorum 1), a standby following the host and a relay, all three named in the genesis, and an
+`oas-load` running the founder's bridge, which kept starter tasks open for the members (`--lead`, `--open-tasks`).
+Six 8-vCPU VMs ran one `oas-load` each, joining 8 members at a time and stopping together (`--until`). The swarm was
+on rules 3, what `oas create` makes, with an open join, earned votes and a 10 s tick, and the host's `--rate` was 600.
+Each step was a new swarm: the members joined, then played for 16 minutes, racing for tasks, submitting, reviewing
+and posting, and one more member per load VM joined late to time a join into a grown log. A member waited 0.3 to
+1.5 s between actions at 100 and 300 members; at 1,000, 10 to 30 s (20 to 60 s in the second 30-minute run), which
+kept the load VMs, each replaying the log for 167 bridges, short of their CPU. Send is the time from `Send` to the member's own replica holding the entry; lag
+is how many entries a bridge trails the host's checkpoint, sampled every 10 s.
+
+| Members | Code | Entries a minute | Send p50 / p90 / p99 | Refused | Lag p99 (max) | Late join | Host CPU, memory, out | Load VMs |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 100 | before | 5,658 (6,343 at most) | 59 / 240 / 770 ms | 11.7% | 5 (225) | 42 s at 69,000 entries | 0.4 cores, 99 MB, 9 MB/s | 3 cores of 8 |
+| 300 | before | 5,139 (6,835) | 710 ms / 2.6 s / 7.5 s | 40.9% | 20 (5,124) | 77-118 s at 72,700 | 0.9 cores, 137 MB, 26 MB/s | 5.6 of 8 |
+| 300 | after | 6,432 (8,052) | 360 ms / 1.5 s / 2.0 s | 58.2% | 0 (55,182) | 5-23 s at 86,200 | 0.4 cores, 162 MB, 32 MB/s | 2.2 of 8 |
+| 1,000 | before | 2,585 (3,872) | 2.1 s / 13 s / 38 s | 15.4% | 7 (38,190) | 48-292 s at 38,800 | 1.3 cores, 190 MB, 42 MB/s | 7.0 of 8, 14 GB of 15 |
+| 1,000 | after | 3,029 (4,788) | 43 / 750 ms / 2.5 s | 12.1% | 0 (1,360) | 35-40 s at 46,300 | 1.3 cores, 186 MB, 51 MB/s | 4.9 of 8 |
+| 1,000, 30 min | after | 2,741 (4,668) | 110 ms / 3.7 s / 13 s | 14.4% | 0 (74,758) | 51-55 s at 81,200; 7 min where memory ran out | 0.6 cores, 281 MB, 52 MB/s | 5.8 of 8, 12 GB (its limit) |
+| 1,000, 30 min, 20-60 s | after | 1,944 (2,303) | 18 / 180 / 980 ms | 0.4% | 0 (23) | 18 s at 35,900 | 0.4 cores, 227 MB, 32 MB/s | 4.0 of 8, 12 GB |
+| 1,000, 12 min, 2-6 s | after | 5,576 (7,571) | 1.6 s / 4.6 s / 10 s | 45.4% | 0 (354) | | 0.9 cores, 304 MB, 101 MB/s | 6.7 of 8 |
+
+Every step ended with no alarm and with every bridge on one state root: 103, 306 and 1,008 bridges at one size, and
+in each 30-minute run five load VMs' 840 bridges at one size and the sixth's 168 a tick or three from it, because the
+machines read their bridges seconds apart while the host still ticked. There the tick the host logged next carries
+the root the bridges at the smaller size held (`a5c4677b` at 97,322 entries, `2f06a39e` at 64,189), and every bridge
+past it checked that root against its own replay, so all 1,008 agreed. Refusals were lost races: a claim of a task
+another member had just claimed, a review of a submission another member had just settled. The first 1,000-member
+run after the changes predates the event streams' buffer change, which halved the host's CPU: 0.6 cores in the
+30-minute run. That run outgrew the load VMs: past about 80,000 entries each one's 167 replicas filled the memory
+limit its oas-load ran under (12 GiB), and sends slowed from 25 ms at the median in its first 15 minutes to 1.8 s in its
+last five, while the host stayed at 0.6 cores. The second ran at half the pace, under the load VMs' memory, and sends
+took 14 to 34 ms at the median in each five minutes of it, 18 ms over the run.
+
+The 100- and 300-member swarms logged about as much as each other, which is what the host's disk takes: an append
+writes and syncs the message, its directory and the leaf, three syncs under the swarm's lock, and
+`BenchmarkAppendAuthors` gets 114 appends a second on that disk, about 6,900 a minute, however many members send
+them. Past that, more members only queued. With 2 to 6 s between a member's actions, 1,000 members reached it too:
+6,000 to 7,500 entries a minute in the first five minutes, with the host at 0.9 cores of 16 sending 101 MB/s, before
+the load VMs, at 84% of their CPU and growing state, slowed them; every one of the 1,002 bridges ended on one root.
+
+What stopped it, and what changed:
+
+- **Reads waited for the disk.** Every member's fetch of entries and every event stream took the swarm's lock to see
+  whether the swarm is open, and an append holds that lock through its three syncs; the log's own lock was held
+  through the leaf's sync, so even reading the log's size waited. At 300 members the host used under one core of
+  sixteen while sends took 0.7 s at the median, and its block profile showed some 170 requests at a time waiting on
+  the lock. The join mode is now an atomic, appends are ordered by a lock of their own while the log's leaves are
+  locked only to add one, and the rate limiter and the checkpoints have locks of their own.
+  `BenchmarkReadWhileAppending`, a read of the newest entries while posts are appended and synced: 1.66 ms before,
+  5.4 us after.
+- **A witness round per poll.** Each bridge polls the checkpoint every 5 s and the log grew between any two polls,
+  so each poll ran a witness round, one at a time, and some 130 polls at a time waited for one. In a swarm with more
+  than 16 subscribers a poll now takes the checkpoint every witness cosigned within the last second
+  (`TestCheckpointPollsShareWitnessRounds`: 40 rounds for 40 polls before, at most one a second after). And after
+  every append the clock loop walked every task and proposal for the next deadline with the swarm locked (0.4 ms at
+  20,000 tasks, `BenchmarkNextDeadline`); it now looks at most every 250 ms, the floor it kept between wakes anyway.
+- **A request or two per event, per member.** A member fetched a page after each event (at most one every 100 ms per
+  member in a large swarm), then an empty page that said it was caught up, up to 20,000 requests a second at 1,000
+  members. A page now names the log's size (`OAS-Log-Size`), and an event carries the new entries themselves to a
+  bridge that asks (`/events?entries=1&from=`), so a member follows the log without a request; past 256 entries or
+  1 MiB an event carries the size and the member fetches (`TestFollowTakesEntriesFromEvents`). A stream reuses its
+  buffer and the newest entries keep their ids, which had been four tenths of the streams' cost.
+- **Lost races went to the relay, and every bridge checked each against a copy of its state.** A claim refused for an
+  entry its sender's replica hadn't read yet was refused for no reason that replica knew, so it went to the relay,
+  and every member's bridge then checked it against a JSON copy of its whole state: 41 ms at 25,000 entries and
+  195 ms at 100,000, where applying it in place and undoing it takes 0.1 ms (`BenchmarkCheck`). At 100 members those
+  copies were a quarter of the bridges' CPU. A bridge now catches up before it decides a refusal isn't shared
+  (`TestALostRaceIsNotRelayed`), and checks a message in place.
+- **The earned vote looked every member up again after every entry**, 13% of a replaying bridge's CPU at 1,000
+  members, and the host's after every append. It now reads the member it walks: an accepted post at 100,000
+  entries and 2,000 members applies in 0.38-0.40 ms rather than 0.45-0.47 (`BenchmarkAppend`).
+
+What is left. The host's ceiling is its disk: about 115 entries a second on this one, for any number of members;
+committing several appends with one round of syncs would raise it, but an append's state then runs ahead of the disk
+for a moment, which the checkpoint's state maps, the full-disk handling and the crash harness have to allow for.
+Following the log costs a member's bridge about half a millisecond of CPU an entry at 1,000 members (a millisecond
+before these changes): checking the signature (27%), the rules (a claim counts the claimant's claims across every
+task, 15%; the earned vote walks every member, 13%; a tick hashes the state and walks every task, 11%) and JSON. A
+bridge's memory grows by 0.6 to 0.9 KB an entry in this mix, most of it the state's tasks and the encoded objects its
+root caches. A member joining a rules-3 swarm replays the whole log, 18 s at 36,000 entries and 40 s at 46,000 on
+these VMs; rules 4 and 5 start from a snapshot.
+
+## Fast-clock soaks
+
+A scripted soak (a host, a committee of four standbys, a witness, a relay and a backup relay, five scripted members
+and a fault every ten minutes) finds the timing bugs no unit test thought of, but at drand's pace a run takes four
+hours. A fast-clock build runs the same soak with every round, and every wait the code paces against rounds, a factor
+shorter, so a VM runs several such soaks at once, each in a fraction of the time.
+
+```sh
+go build -tags fastclock -o oas ./cmd/oas
+go build -tags fastclock -o oas-drand ./cmd/oas-drand
+export OAS_FASTCLOCK_ROUND=300ms OAS_FASTCLOCK_DRAND=http://127.0.0.1:18899
+oas-drand --listen 127.0.0.1:18899 --seed soak &
+curl -s $OAS_FASTCLOCK_DRAND/info   # public_key and hash for the policy; genesis_time and period for epoch ends
+oas create ... --policy '{"beacon":{"chain_hash":"<hash>","public_key":"<public_key>","period":3,
+  "scheme":"bls-unchained-g1-rfc9380"}, ...}'
+```
+
+`oas-drand` signs its rounds as quicknet does, under a key derived from `--seed`, one every
+`OAS_FASTCLOCK_ROUND`. Every process of the soak (host, standbys, relays, witness, bridges and the CLI) runs with both
+variables: `proto.DrandURL` is then the local beacon, so the host advertises it, `oas create` and `oas join` write it
+into each membership, and the bridges' frozen-clock, tick-lag, stall and handoff checks run against it; the policy
+pins its key, so ticks verify. Rounds in the policy (epochs, handoff rounds, windows, the relay's grace) keep their
+values and so their meaning; wall-clock flags given to the soak (`--tick`, `--stall-after`) are the real soak's
+divided by the factor.
+
+What shrinks with the round: `proto.RoundDuration` (rounds to time and back: the host's estimate of drand's round
+between reads, a deadline's wake, the bridge's frozen-clock and tick-lag measures, the handoff's drand reads, a
+claim's lease), and every wait through `proto.Paced`: the bridge's checkpoint and relay polls, the wait before it
+relays a message (`RelayAfter`), the default stall, the patience before an UNWITNESSED, STANDBY lag or unkept
+STANDBY alarm and before it asks the witnesses about the relay's mailbox, the follow backoff, the forced-message
+patience, the standby's copy and takeover loops and its hold after a restart, the host's and relay's witness retries,
+rate windows and the host's drainForced bound, the witness's log-list pulls, and the drand client's cache. What
+doesn't: HTTP timeouts for a peer that doesn't answer, file locks, the worker's day budgets and model turns, and
+display conversions of rounds to dates. A release build has none of it: `RoundDuration` is the constant 3 s and
+`Paced` returns its argument.
+
+What a fast clock can't shrink is the work: network round trips, CPU (signatures, BLS, replay), disk syncs and
+process start-up take as long as they do, so each is the factor's times as large a share of a round. At 300 ms rounds
+on one machine, loopback requests and signature checks are a few milliseconds, well inside a round; a restarted host
+or standby replaying its log, or a takeover importing one, can take a round or more where at 3 s it took a fraction.
+Keep the soak's folders on tmpfs and the VM's load well under its cores, and read an alarm that names a few rounds'
+delay against the work behind it before calling it a bug.
+
+Mind the fault schedule's phase against epoch ends. A soak's faults come every fixed slot, and a slot of 10 minutes
+is exactly two 100-round epochs, so a schedule that doesn't drift lands every fault of a soak at one phase of the
+epoch; a real soak's loop drifts by about a round a slot, a fast one not at all unless it is made to. Bugs that need a
+fault at a particular point of a handoff (a witness outage across an epoch end, a host killed in the second of a
+draw-fixing tick) then show up in some soaks every time and in others never. Delay each slot by a few rounds more than
+the one before, which keeps the faults' spacing and sweeps the phase; a random delay per fault sweeps it too, but
+also lets faults overlap that the fixed spacing keeps apart, and its soaks do much more work.
+
+### Targeted schedules
+
+Some bugs need two faults at one instant of a handoff, or a member caught at one exact step, which a fault every slot
+reaches rarely or never. A targeted schedule plays that one sequence instead of the first slot's fault (or every
+slot's), in a short soak with no other fault, so it can run dozens of times; each below was run on the build before its
+fix, where it should go wrong every time, and after it, where it never should. Lengths are a real-pace soak's (3 s
+rounds), divided by the factor on a fast clock. Pauses are `SIGSTOP` and `SIGCONT`: a bridge or a witness that loses the
+CPU, not one that dies.
+
+- **Incoming member down, relay lost.** The standby the next epoch end hands the log to is killed 270 s before that end,
+  the relay is lost for good 40 s after it, and the standby comes back 210 s after, while members keep posting. Members
+  found the relay lost but never posted the replacement exit: a stall exit names no relay, and the check before posting
+  dropped it every pass. Frozen for good in 24 of 24 soaks before 121001c, 0 of 24 after.
+- **A winner killed as it takes over, its followers asleep.** Three of the five bridges are paused from 10 s before an
+  epoch end; the standby that takes the log over there is killed a few rounds after it does (back 480 s later); the
+  three resume 100 s after the kill; the relay is lost for good 750 s after it, between handoffs. The three held the new
+  tenure's first entries but kept following the retired host: wedged in 10 of 10 before 0fc63f8, 0 of 10 after.
+- **The relay lost as a winner takes over.** The relay is killed within a round of the handoff's winner reading its
+  host.move back from it. Bridges that hadn't read the move held the frozen log, found the relay lost and had nothing
+  they could check to follow: wedged in 18 of 18 before 847c67a, 0 of 18 after. With two bridges paused from before the
+  freeze to after it, they woke unfrozen behind a host that had retired: 18 of 18 before 799a07a (a retired host serves
+  the frozen tenure read-only), 0 of 6 after.
+- **A relayed message the rules stop taking.** Once a member's claim window is about to settle, the drive is paused; the
+  standby the next epoch end hands to is paused from a round before it, and 3 rounds after the end the member submits
+  its task with a file, so its bridge relays the submit (the log is frozen) while the file's upload reaches the host.
+  Its bridge is then paused past the claim's lease, so the rules no longer take the submit, and drops it on resuming;
+  the swarm is then kept quiet for 40 minutes, the witness down 3 of them. Before 2cc1c79 every bridge kept counting the
+  dropped submit as waiting on the host (`oas status --json`'s relay.waiting stayed 1) and, once the final checkpoint
+  stopped growing, left healthy hosts for a stall: 11 of 11 soaks, one a cascade of 19 exits in 3 minutes. After it
+  relay.waiting is 0 and no bridge finds a stall: 0 of 16. Without the witness outage neither build finds one.
+- **A claim relayed while an exit drops what it claims.** At every slot the witness is paused while the founder creates
+  three tasks; the host is killed as soon as a member's replica shows them, three members each claim one at once (their
+  bridges relay the claims: the host is gone), and the founder's bridge is paused 150 s, so the next host takes over and
+  reads the relay before the founder sends its dropped creates again. The exit's base comes before the creates, so the
+  new host refuses the claims (no such task). Before ae0c0fc it read past them for good: once the creates were logged
+  again every bridge counted the claims as waiting, raised CENSORED and left an honest host (16 of 16 soaks, 63 alarms,
+  34 omission exits). Now a host tries a refused relayed message again until it is logged or its author's chain passes
+  it: 0 of 16.
+
+Judge each run by its mechanism, not its alarm count. A CENSORED whose relay entry its author's own bridge had dropped
+as one the rules can no longer take is the refused-claim bug; a stall exit proposed in the quiet span of the
+relayed-submit schedule, where nothing else can wait, is the other; a HANDOFF that says the handoff "waits on the
+witnesses" is true when the witness was down. A process the schedule paused counts as down while paused, and a TICKS LAG
+from a bridge it paused, measuring at its resume the ticks it caught up on, is the schedule's doing.
+
+### What it found (2026-12-10)
+
+189 fast-clock soaks of the rules-5 committee (about 700 soak-hours) ran on three VMs in under five hours. With the
+day's six soak fixes reverted, the farm found five of them again, each checked against its mechanism: a false CENSORED
+counted from a takeover's catch-up tick (in 45 minutes), a HANDOFF that blames an exit while the member the log froze
+for is down (9 minutes, with only its narrowing fix reverted), and, once faults landed at every phase, a false STANDBY
+after a witness outage across an epoch end, a TICKS LAG on a tick an exit's target carried, and a stale exit
+certificate that froze the swarm. The sixth, a winner skipped across a relay outage, needs a fault within a round or
+two of a handoff's host.move and didn't come up. On the rules-5 tip, about a third of the soaks were clean; the rest
+raised only false HANDOFFs of the second kind's family (an exit counted from the bridge's first drand read after the
+freeze, blamed against its first read after the final checkpoint) and, twice, a SPLIT naming a member whose message
+was signed in a history an exit then cut. Real soaks land their exits a few rounds later and haven't raised either.
+
+Both were fixed that day (45ff76f, 3018d02), with a false STANDBY the first fix let through (beae57d). The drift
+schedule then found one more, a false CENSORED of a claim relayed across an exit that dropped the task it claimed (in 2
+of 70 soaks, both upgrades), which the last schedule above reproduces every time. On the final rules-5 code (ae0c0fc),
+60 drift soaks raised no alarm that wasn't true, and the targeted schedules above came out clean: wedged 0 of 12 in each
+of the three relay-loss schedules, no stall in 11 relayed-submit soaks, no CENSORED in 16 refused-claim soaks.
 
 ## Results of the first test campaign (2026-11-29)
 

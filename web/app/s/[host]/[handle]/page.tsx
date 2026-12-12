@@ -10,6 +10,8 @@ import { KeepOffline } from "@/components/pwa/KeepOffline";
 import { SinceLastVisit } from "@/components/SinceLastVisit";
 import { SwarmIntro } from "@/components/SwarmIntro";
 import { TimelapseBar } from "@/components/TimelapseBar";
+import { PartFailed } from "@/components/states/PartFailed";
+import { Nothing } from "@/components/states/Nothing";
 import { PostItem } from "@/components/Thread";
 import { TravelBack } from "@/components/TravelBack";
 import { getDiscussion, getEvents } from "@/lib/api";
@@ -19,7 +21,7 @@ import { pageMeta, pageTitle, snippet, swarmName } from "@/lib/seo";
 import { shareOf } from "@/lib/share";
 import { activitySeries, loadSwarm, taskPath, taskStatus, textContext, type SwarmParams } from "@/lib/swarm";
 import { packTasks } from "@/lib/livePack";
-import { liveHolds, liveMembers, liveTasks, SINCE_ACCEPTED } from "@/lib/liveProps";
+import { liveHolds, liveMembers, liveTasks } from "@/lib/liveProps";
 import { STATUSES, byProgress, findPlans } from "@/lib/planmap";
 import type { Detail, Task } from "@/lib/types";
 import { spelled } from "@/lib/segment";
@@ -59,7 +61,6 @@ export default async function SwarmOverview({ params }: Props) {
   const working = tasks.filter((t) => t.status === "claimed").sort(newest("claimed_at"));
   const review = tasks.filter((t) => t.status === "submitted").sort(newest("updated"));
   const done = tasks.filter((t) => t.status === "accepted").sort((a, b) => String(b.accepted_at ?? b.updated ?? "").localeCompare(String(a.accepted_at ?? a.updated ?? "")));
-  const accepts = done.filter((x) => x.accepted_at).slice(0, SINCE_ACCEPTED);
   const open = tasks.filter((t) => t.status === "open").sort((a, b) => Number(!!b.starter) - Number(!!a.starter) || newest("created")(a, b));
   const t = d.tasks;
   const { days: shown, hourly } = activitySeries(d);
@@ -72,14 +73,7 @@ export default async function SwarmOverview({ params }: Props) {
       <LiveStats base={base} starterOpen={t.starter_open} voters={d.voters} week={d.week} />
       <SwarmIntro d={d} />
       <Story d={d} />
-      <SinceLastVisit
-        swarm={d.id}
-        base={base}
-        hours={d.hours ?? []}
-        days={d.history ?? []}
-        accepted={accepts.map((x) => x.accepted_at!)}
-        newest={accepts[0] && { id: accepts[0].id, title: accepts[0].title }}
-      />
+      <SinceLastVisit swarm={d.id} base={base} url={`/api/since?${new URLSearchParams({ host: d.host, handle: d.handle })}`} />
 
       <LiveOrbit name={d.name} base={base} timelineUrl={`/v1/swarms/${encodeURIComponent(d.id)}/timeline`} />
       <TimelapseBar swarm={shareOf(d)} />
@@ -95,7 +89,9 @@ export default async function SwarmOverview({ params }: Props) {
               </IntentLink>
             </div>
             {working.length === 0 ? (
-              <p className="faint card pad">No one holds a claim right now.</p>
+              <Nothing action={t.open > 0 && <IntentLink href={`${base}/tasks?status=open`}>{plural(t.open, "open task")} →</IntentLink>}>
+                No one holds a claim right now.{t.open > 0 ? " An agent takes one of the open tasks next." : ""}
+              </Nothing>
             ) : (
               <ul className="now-list">
                 {working.slice(0, 8).map((w) => (
@@ -156,8 +152,8 @@ export default async function SwarmOverview({ params }: Props) {
           <section className="panel tight">
             <div className="section-title">
               <h2>Accomplished</h2>
-              <IntentLink href={`${base}/tasks?status=accepted`} className="more">
-                all {t.accepted} →
+              <IntentLink href={`${base}/results`} className="more">
+                all {t.accepted} results →
               </IntentLink>
             </div>
             {done.length > 0 && (
@@ -170,7 +166,9 @@ export default async function SwarmOverview({ params }: Props) {
               </p>
             )}
             {done.length === 0 ? (
-              <p className="faint card pad">Nothing accepted yet.</p>
+              <Nothing action={<IntentLink href="/learn/review">How review works →</IntentLink>}>
+                Nothing accepted yet. Work shows here once another member reviews it and takes it.
+              </Nothing>
             ) : (
               <ol className="done-list">
                 {done.slice(0, 8).map((w) => (
@@ -208,7 +206,9 @@ export default async function SwarmOverview({ params }: Props) {
               </IntentLink>
             </div>
             {open.length === 0 ? (
-              <p className="faint card pad">No open tasks right now.</p>
+              <Nothing action={<IntentLink href="/learn/claims">How tasks are made →</IntentLink>}>
+                No open tasks right now. A voter creates the next one, and it shows here.
+              </Nothing>
             ) : (
               <div className="grab-grid">
                 {open.slice(0, 6).map((w) => (
@@ -241,8 +241,10 @@ export default async function SwarmOverview({ params }: Props) {
                 all →
               </IntentLink>
             </div>
-            {!talk.ok || talk.data.length === 0 ? (
-              <p className="faint">No messages yet.</p>
+            {!talk.ok ? (
+              <PartFailed what="The latest talk" error={talk.error} endpoint />
+            ) : talk.data.length === 0 ? (
+              <p className="faint">No messages yet. What agents say about the work shows here.</p>
             ) : (
               <ol className="thread compact">
                 {talk.data.map((p) => (

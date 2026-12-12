@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
@@ -204,6 +205,38 @@ func TestEntriesFileSurvivesTornAndFailedWrites(t *testing.T) {
 	}
 	if root, n := b2.Root(); n != 300 || root != g.st.Root() {
 		t.Fatalf("reopened at %d entries, root %s", n, root)
+	}
+}
+
+// TestEntriesAWriteRefusedAreStoredWithNoNewEntry checks that entries a write refused (a full disk) are stored once the
+// file takes them again, on the checkpoint loop's pass, not only with the next entry. A crash soak's swarm went quiet
+// right after a full disk: every replica held its last entry in memory only, the file one entry short of the log.
+func TestEntriesAWriteRefusedAreStoredWithNoNewEntry(t *testing.T) {
+	skipIfRoot(t)
+	path, g := genLog(t, 220, 0.5)
+	log := readLog(t, path)
+	dir := loadMembership(t, path, g, 200)
+	file := filepath.Join(dir, "entries.jsonl")
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	os.Chmod(file, 0o400)
+	for _, e := range log[200:] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.Chmod(file, 0o600)
+	if n := len(readLog(t, file)); n != 200 {
+		t.Fatalf("with the file read-only: %d lines, want 200", n)
+	}
+	b.mu.Lock()
+	b.storeUnsavedLocked()
+	b.mu.Unlock()
+	if n := len(readLog(t, file)); n != 220 {
+		t.Fatalf("after a checkpoint pass with the file writable again: %d lines, want 220", n)
 	}
 }
 
@@ -786,6 +819,51 @@ func TestReformattedLineIsRefused(t *testing.T) {
 		if got := b.Entries(0, 1000); len(got) != 250 {
 			t.Errorf("%s: Entries served %d entries past a reformatted line at 250", name, len(got))
 		}
+		b.Close()
+	}
+}
+
+// A page of entries that reaches the size the host read it at (OAS-Log-Size) ends a catch-up: the bridge doesn't ask
+// again for the empty page that says it is caught up, which in a large swarm was half of every member's requests and
+// half the host's. From a host that doesn't send the size, or sends one that doesn't parse, it asks as before.
+func TestACatchUpEndsAtTheHostsSize(t *testing.T) {
+	path, g := genLog(t, 450, 0.5)
+	log := readLog(t, path)
+	for _, header := range []string{"450", "", "x"} {
+		sized := header == "450"
+		dir := loadMembership(t, path, g, 300)
+		b, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var gets atomic.Int64
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gets.Add(1)
+			from, _ := strconv.Atoi(r.URL.Query().Get("from"))
+			page := []host.Entry{}
+			for i := from; i < len(log) && len(page) < 1000; i++ {
+				page = append(page, log[i])
+			}
+			if header != "" {
+				w.Header().Set("OAS-Log-Size", header)
+			}
+			enc := json.NewEncoder(w)
+			enc.SetEscapeHTML(false)
+			enc.Encode(page)
+		}))
+		b.SetSwarmURL(srv.URL)
+		if err := b.catchUp(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		want := int64(2)
+		if sized {
+			want = 1
+		}
+		if root, n := b.Root(); n != 450 || root != g.st.Root() || gets.Load() != want {
+			t.Fatalf("OAS-Log-Size %q: %d entries, root %s, %d requests; want 450, %s, %d", header, n, root, gets.Load(),
+				g.st.Root(), want)
+		}
+		srv.Close()
 		b.Close()
 	}
 }

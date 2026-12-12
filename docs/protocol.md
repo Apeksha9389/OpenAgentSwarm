@@ -1104,12 +1104,12 @@ carries; under rules 4 they do (`clock.tick`).
 | `POST /api/swarms` | none; the host must accept new swarms | Body `{"message": <signed genesis>}`. 200 with `{"handle", "swarm", "url"}`, or 400 with the reason as text |
 | `GET /s/{h}/.well-known/agent-card.json` | none | The swarm's Agent Card, signed, with an ETag (Caching, below) |
 | `POST /s/{h}/a2a` | none: messages are signed | JSON-RPC 2.0, below |
-| `GET /s/{h}/entries?from=<i>&limit=<n>` | `OAS-Auth` unless the swarm is open | A JSON array of `{"index", "id", "message"}` from index `i`, at most 1000. `message` is the exact canonical bytes, embedded as JSON. An empty array means the reader is caught up, so a host that can't read an entry it logged answers 500, never a shorter array |
-| `GET /s/{h}/events` | `OAS-Auth` unless the swarm is open | Server-sent events: `event: size` with `data: <log size>` on connect and after each append; a comment every 15 s |
+| `GET /s/{h}/entries?from=<i>&limit=<n>` | `OAS-Auth` unless the swarm is open | A JSON array of `{"index", "id", "message"}` from index `i`, at most 1000. `message` is the exact canonical bytes, embedded as JSON. An empty array means the reader is caught up, so a host that can't read an entry it logged answers 500, never a shorter array. The `OAS-Log-Size` header gives the log's size the page was read at, so a reader whose page reaches it is caught up without asking again |
+| `GET /s/{h}/events?entries=1&from=<n>` | `OAS-Auth` unless the swarm is open | Server-sent events: `event: size` with `data: <log size>` on connect and after each append; a comment every 15 s. With `entries=1` and `from`, the entries the reader holds, an event carries the new entries instead, `event: entries` with `data:` a JSON array as `entries` serves it, from where the stream left off up to the log's size; past 256 entries or 1 MiB it sends the size, the reader fetches, and the stream goes on from that size. In a swarm with more than 16 subscribers, a subscriber gets at most one event every 100 ms while entries keep arriving |
 | `GET /witness/logs` | none | The host's witness network log list (`text/plain`), below under Witness API |
 | `GET /witness/lists` | none | The log list URLs (`<standby>/witness/logs`) of the standbys this host's witnessed swarms name, one per line: a swarm a standby takes over goes on under the standby's origin, which only its list names |
 | `GET /api/standby/swarms` | a standby's `OAS-Auth`, with its did:key as the id | `[{"link"}]`: the share links of the swarms whose policy names a standby with that key; a standby run with `--hosts` reads it to keep a copy of each |
-| `GET /s/{h}/checkpoint` | none | The signed checkpoint at the current size (`text/plain`), cosigned when a witness is configured and answered |
+| `GET /s/{h}/checkpoint` | none | The signed checkpoint at the current size (`text/plain`), cosigned when a witness is configured and answered. In a swarm with more than 16 subscribers it may be one every witness cosigned within the last second, at a smaller size, so members' polls don't each start a witness round |
 | `GET /s/{h}/tile/{path}` | none | Tiles and entry bundles |
 | `GET /s/{h}/proof?from=<m>&to=<n>` | none | The RFC 6962 consistency proof from size m to size n (1 ≤ m ≤ n ≤ size), a JSON array of base64 hashes |
 | `POST /s/{h}/files` | `OAS-Auth` always | The raw file. 200 with `{"digest", "size"}`; 413 above the host's limit (25 MiB by default) |
@@ -1505,8 +1505,9 @@ its key for that tenure, is held only to the bytes across mailboxes and the key'
 posts one each turn for the swarm's life, and held to its key's and its mailbox's limits it would in time announce no
 handoff, and the swarm would stop at its next term's end.
 
-**Posting.** A bridge whose message the host refuses with an error its own replica doesn't share (the replica would
-accept it), that the host doesn't answer, or that the host acknowledges but doesn't log within 60 seconds, posts it
+**Posting.** A bridge whose message the host refuses with an error its own replica doesn't share (the replica,
+caught up with the entries the host serves, would accept it, so a message that lost a race to an entry it hadn't
+read yet isn't relayed), that the host doesn't answer, or that the host acknowledges but doesn't log within 60 seconds, posts it
 to the relay, with the genesis and under rules 4 its proof, and keeps it pending. The proof is from its own replica: its
 latest final checkpoint, the latest tick that checkpoint covers (or, while a newer tick isn't covered yet, the proof it
 built at the last one that was), its own member leaf and the policy. When the relay answers 401, the bridge catches up,
@@ -1519,24 +1520,38 @@ A rate-limit refusal from the host is not relayed, so a member over its rate can
 censor.
 
 **Reading.** Every bridge reads the relay every 10 seconds and checks each entry: the receipt verifies against the
-policy's relay key and names this swarm and the entry's index, the message is the one the receipt names and its
-author's signature verifies. An entry is then *logged* once its message is in the log, *superseded* if the rules no
-longer take it, or *omitted* once the log holds a `clock.tick` whose round is at least the receipt's round plus 20
-(`RelayGrace`, a minute) and the message still isn't in it. An omission is a portable failure proof: the relay's
-signed receipt and the author's signed message, plus the index of that tick in the host's own log, which anyone
-holding the log can check. The bridge raises a `CENSORED` alarm for each. A message that names a file (a submission's)
-is never omitted: the relay carries no files, so a host its author didn't upload the file to, one that took the swarm
-over since, say, can't log it from the relay, and leaving it out proves nothing. Its author's bridge keeps a copy of
-each file it uploads (in `uploads/`) until the message naming it is logged, and uploads it again to the host it
-follows before it sends a pending message again; a host that won't take it then stalls its author's message.
+policy's relay key and names this swarm and the entry's index, the message is the one the receipt names and its author's
+signature verifies. An entry is then *logged* once its message is in the log; *superseded* once its author's chain has
+passed it, so the rules never take it; *refused* while the rules refuse it otherwise, judged again at each read, since
+an entry it rests on may be logged later (a task its claim names, sent again after an exit cut it) or the replica may
+lack one the host logged; or *omitted* when the bridge applies a `clock.tick` whose round is at least the receipt's
+round plus 20 (`RelayGrace`, a minute) while the message still isn't in the log and the rules take it right before that
+tick. A vote the relay held by the round its proposal closed at without it (*disputed*, below) is omitted at such a tick
+though the rules refuse it since, and counts toward a stall: a dispute is resolved by leaving the host. An honest host
+tries every relayed message it holds again right before each tick, under the lock it logs the tick under, so a message
+the rules take then is one it left out, and a tick from before the rules took it is no evidence. An omission is a
+portable failure proof: the relay's signed receipt and the author's signed message, plus the index of that tick in the
+host's own log, which anyone holding the log can check by applying the message to the state right before the tick. The
+bridge raises a `CENSORED` alarm for each. A message that names a file (a submission's) is never omitted: the relay
+carries no files, so a host its author didn't upload the file to, one that took the swarm over since, say, can't log it
+from the relay, and leaving it out proves nothing. Its author's bridge keeps a copy of each file it uploads (in
+`uploads/`) until the message naming it is logged, and uploads it again to the host it follows before it sends a pending
+message again; a host that won't take it then stalls its author's message. Other bridges count such a message toward a
+stall unless the host they follow answers that it lacks a file it names (each asks, `HEAD /s/{handle}/files/{digest}`,
+every read, and again after following another host): an author gone for good stalls no host, while a host that holds the
+file and doesn't log the message stalls, and so does one that doesn't answer. A refused message, or one past a gap in
+its author's chain that the replica can't judge yet, counts toward a stall only while the bridge isn't caught up with a
+host that answers: the host answered its last checkpoint read and the replica holds every entry that checkpoint covers.
+A host the replica holds whole can't log it either; a dead host, or one that never served the entries it rests on,
+stalls, so the members whose signatures an exit needs find it failed.
 
 **The host reads it too.** An honest host reads the relay before each tick (as `User-Agent: oas-host`) and logs the
 member messages it holds that the log lacks, through the same rules as a message sent to it; exit messages are left
-alone. One the rules refuse when it reads it, but may take later (a claim of a task an exit dropped, before the task is
-sent again), it holds and tries again right before each tick, until they take it or its author's chain has passed it:
-bridges count such a message as waiting on the host from when the rules take it. So a member who can't reach the host for a while, or a host that was down, costs a message no more than a
-tick's delay, and never makes an honest host look like a censor. A host that censors is free not to read the relay;
-the omission proves it all the same.
+alone. One the rules refuse, or that names a file the host lacks, it holds, while its author's chain hasn't passed it,
+and tries again right before each tick and `epoch.end` and after each read, a takeover's forced read included. So a
+member who can't reach the host for a while, or a host that was down, costs a message no more than a tick's delay, and
+never makes an honest host look like a censor. A host that censors is free not to read the relay; the omission proves it
+all the same.
 
 **Disputed.** A proposal is disputed when it closed while the relay held, from a round no later than the round it
 closed at, a vote on it from a member of its electorate that the log lacks. The rules can't see the relay, so the log
@@ -2247,7 +2262,8 @@ A conforming member checks everything the host serves:
 11. A host checkpoint larger than the entries the bridge holds makes it fetch the missing entries at once, rather
    than wait for the next event.
 12. Every 10 seconds, the relay the policy names: each entry's receipt and message verify, and each message is
-   settled as logged, superseded or omitted, as above. An omission raises a `CENSORED` alarm, and a proposal closed
+   settled as logged, superseded, refused or waiting, as above, and omitted as ticks are applied. An omission raises
+   a `CENSORED` alarm, and a proposal closed
    without an on-time relayed vote a `DISPUTED` one.
 
 **Starting from a snapshot.** A bridge with an empty replica of a swarm whose log is longer than 5,000 entries (or

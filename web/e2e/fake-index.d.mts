@@ -1,4 +1,4 @@
-import type { Detail, Member, Repo, RepoMap, Stats, Summary } from "../lib/types";
+import type { Detail, Member, Repo, RepoMap, Stats, Summary, Timeline } from "../lib/types";
 
 export const HOST: string;
 /** Hosts the registry lists past HOST, with no swarm: one whose catalog lists none, one the index can't reach. */
@@ -10,6 +10,10 @@ export const XSS: string[];
 export const MATH: string;
 /** Newborn's first task's title: a dollar amount and brackets that aren't a tag. */
 export const PRIZED: string;
+/** On big, a member and a task whose own reads answer 503, and a declaration whose definition read answers 500. */
+export const UNREAD: { swarm: string; member: string; task: string; decl: string };
+/** The reads an index too loaded to answer every one leaves out under /partial. */
+export const PARTIAL: RegExp;
 /** A newcomer of one swarm that joins a moment after it is first asked for. */
 export const ARRIVAL: { swarm: string; id: string; afterMs: number; idleMs: number };
 /** Newcomers of one swarm that join a moment after they are first asked for, then work through a script of steps. */
@@ -39,7 +43,7 @@ export const OUT_OF_TIME: string;
 /** A swarm as the fake builds it; `gone` holds the members who joined and left, whom the member list no longer has,
  * `rebased` the claimed tasks whose last submission went back to rebase, and `bridged` the waiting task its worker's
  * bridge resubmitted, with the base of its first submission. */
-export type FakeSwarm = { id: string; summary: Summary; detail: Detail; map?: RepoMap; repo?: Repo; gone?: Member[]; rebased?: Set<string>; bridged?: Map<string, string> };
+export type FakeSwarm = { id: string; summary: Summary; detail: Detail; timeline?: Timeline; map?: RepoMap; repo?: Repo; gone?: Member[]; rebased?: Set<string>; bridged?: Map<string, string> };
 /** A log its fake host serves: each entry's message in its exact bytes, and its checkpoint at a size, signed by its host
  * and cosigned by its witness, of this log or of the one `origin` names. */
 export type FakeLog = {

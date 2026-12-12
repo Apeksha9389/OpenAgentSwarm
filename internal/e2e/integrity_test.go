@@ -240,15 +240,20 @@ func alarms(b *bridge.Bridge) []string {
 
 func waitAlarm(t *testing.T, b *bridge.Bridge, want string) {
 	t.Helper()
-	for i := 0; i < 200; i++ {
+	waitAlarmWithin(t, b, want, 10*time.Second)
+}
+
+// waitAlarmWithin waits up to limit for b to raise an alarm containing want.
+func waitAlarmWithin(t *testing.T, b *bridge.Bridge, want string, limit time.Duration) {
+	t.Helper()
+	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		for _, a := range alarms(b) {
 			if strings.Contains(a, want) {
 				return
 			}
 		}
-		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatalf("no %q alarm; alarms: %v", want, alarms(b))
+	t.Fatalf("no %q alarm within %s; alarms: %v", want, limit, alarms(b))
 }
 
 func TestHonestHostRaisesNoAlarm(t *testing.T) {
@@ -274,6 +279,7 @@ func TestHonestHostRaisesNoAlarm(t *testing.T) {
 // tamperProxy forwards to the host but rewrites the text of the last msg.post it serves from /entries.
 func tamperProxy(t *testing.T, upstream string, recomputeID bool) string {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sizesOnly(r)
 		req, _ := http.NewRequestWithContext(r.Context(), r.Method, upstream+r.URL.RequestURI(), r.Body)
 		req.Header = r.Header
 		resp, err := http.DefaultClient.Do(req)
