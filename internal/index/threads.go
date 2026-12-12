@@ -408,7 +408,19 @@ func excerpt(p *Post) string {
 
 // clipWords cuts s to about n bytes at a word boundary, on one line.
 func clipWords(s string, n int) string {
-	s = strings.Join(strings.Fields(s), " ")
+	// Only as many words as the clip shows are read: a swarm's view clips each of its tasks' bodies and summaries,
+	// which split whole cost tens of megabytes a read.
+	var b strings.Builder
+	for w := range strings.FieldsSeq(s) {
+		if b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(w[:min(len(w), n+1-b.Len())])
+		if b.Len() > n {
+			break
+		}
+	}
+	s = b.String()
 	if len(s) <= n {
 		return s
 	}

@@ -144,11 +144,11 @@ func taskRefs(st *state.State, tk *state.Task, notes []string) []string {
 	for _, n := range tk.Needs {
 		add(n)
 	}
-	text := tk.Body + "\n" + tk.Criteria
-	if tk.Submission != nil {
-		text += "\n" + tk.Submission.Summary
+	var named []string
+	for _, text := range []string{tk.Body, tk.Criteria, summaryOf(tk)} {
+		named = append(named, taskRefRe.FindAllString(text, -1)...)
 	}
-	for _, id := range append(taskRefRe.FindAllString(text, -1), notes...) {
+	for _, id := range append(named, notes...) {
 		if o := st.Tasks[id]; o != nil && o.CreatedAt < tk.CreatedAt {
 			add(id)
 		}

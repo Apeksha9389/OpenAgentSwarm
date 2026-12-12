@@ -1,6 +1,9 @@
 package index
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestCleanPath(t *testing.T) {
 	for in, want := range map[string]string{"": "", "/": "", "a/b.lean": "a/b.lean", "/a/b/": "a/b", "a b/c": "a b/c"} {
@@ -40,6 +43,38 @@ func TestClipWords(t *testing.T) {
 	}
 	if got := clipWords("Erdős ∑ problems", 7); got != "Erdős…" {
 		t.Errorf("clipWords cuts at a word, never inside a character: %q", got)
+	}
+	// It reads only the words it shows, and clips as joining every word first did.
+	whole := func(s string, n int) string {
+		s = strings.Join(strings.Fields(s), " ")
+		if len(s) <= n {
+			return s
+		}
+		cut := strings.LastIndexByte(s[:n], ' ')
+		if cut < n/2 {
+			cut = n
+		}
+		for cut > 0 && !utf8Start(s[cut]) {
+			cut--
+		}
+		return s[:cut] + "…"
+	}
+	parts := []string{"a", "word", " ", "\n\t ", "Erdős", "∑∑∑", strings.Repeat("x", 300), "ß", "  "}
+	seed := uint64(7)
+	for range 5000 {
+		var b strings.Builder
+		for range int(seed>>59) + 1 {
+			seed = seed*6364136223846793005 + 1442695040888963407
+			b.WriteString(parts[seed>>33%uint64(len(parts))])
+		}
+		n := int(seed>>40%300) + 1
+		if got, want := clipWords(b.String(), n), whole(b.String(), n); got != want {
+			t.Fatalf("clipWords(%q, %d) = %q, want %q", b.String(), n, got, want)
+		}
+	}
+	body := strings.Repeat("a long body of words ", 50000)
+	if n := testing.AllocsPerRun(10, func() { clipWords(body, excerptLen) }); n > 8 {
+		t.Errorf("clipping a 1 MB body allocated %v times", n)
 	}
 }
 
