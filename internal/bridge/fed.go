@@ -860,15 +860,15 @@ func (b *Bridge) parentUnreadLocked(now time.Time, unchecked *parentUnchecked) {
 		b.parentUnread = now
 		return
 	}
-	if now.Sub(b.parentUnread) <= ParentStaleAfter {
+	if now.Sub(b.parentUnread) <= parentStaleAfter() {
 		return
 	}
 	msg := fmt.Sprintf("PARENT: no host of the parent has served this swarm's record for over %s, at %s or its "+
-		"standbys: the parent's anchors of this swarm go unseen", ParentStaleAfter, b.cfg.ParentURL)
+		"standbys: the parent's anchors of this swarm go unseen", parentStaleAfter(), b.cfg.ParentURL)
 	if unchecked != nil {
 		msg = fmt.Sprintf("PARENT: the parent's hosts have served no record of this swarm for over %s that checks "+
 			"under the parent's keys this bridge holds, and no handover leads from them (%v): the parent's anchors "+
-			"of this swarm go unseen", ParentStaleAfter, unchecked.err)
+			"of this swarm go unseen", parentStaleAfter(), unchecked.err)
 	}
 	b.alarmFor("parent", msg)
 }
@@ -877,6 +877,14 @@ func (b *Bridge) parentUnreadLocked(now time.Time, unchecked *parentUnchecked) {
 // before a child's bridge raises PARENT: a host keeps state maps of its latest checkpoints only, and the newest the
 // witnesses cosigned lags a little, but one that serves an old record for long may be hiding anchors that settle unseen.
 const ParentStaleAfter = 5 * time.Minute
+
+// parentStaleAfter is ParentStaleAfter as this build paces it (proto.Paced): shorter in a fast-clock soak, whose
+// settle windows are as many rounds.
+func parentStaleAfter() time.Duration { return proto.Paced(ParentStaleAfter) }
+
+// ParentPollEvery is how often a child's bridge reads its parent's record of the swarm: well inside the shortest
+// settle window, 100 rounds.
+const ParentPollEvery = time.Minute
 
 // parentLag is since when, and behind what size, the parent's record has trailed its witnesses.
 type parentLag struct {
@@ -939,10 +947,10 @@ func (b *Bridge) checkParentFreshLocked(record, witnessed int64, now time.Time) 
 		b.resolve("parent")
 	case b.parentBehind.since.IsZero():
 		b.parentBehind = parentLag{since: now, target: witnessed}
-	case now.Sub(b.parentBehind.since) > ParentStaleAfter:
+	case now.Sub(b.parentBehind.since) > parentStaleAfter():
 		b.alarmFor("parent", fmt.Sprintf("PARENT: the parent's host serves this swarm's record at size %d, and its "+
 			"witnesses cosigned size %d over %s ago: it may be hiding anchors, which settle unseen", record,
-			b.parentBehind.target, ParentStaleAfter))
+			b.parentBehind.target, parentStaleAfter()))
 	}
 }
 
@@ -984,13 +992,13 @@ func (b *Bridge) keepsAnchorLocked(base int64) bool {
 	return false
 }
 
-// parentLoop reads the parent's record of this swarm every minute, when the config names the parent: well inside
-// the hour an anchor waits to settle, at about 10 KB a read.
+// parentLoop reads the parent's record of this swarm every ParentPollEvery (paced), when the config names the parent:
+// well inside the window an anchor waits to settle, at about 10 KB a read.
 func (b *Bridge) parentLoop(ctx context.Context) {
 	for ctx.Err() == nil {
 		if err := b.ReadParent(ctx); err != nil && ctx.Err() == nil {
 			b.log.Printf("parent: %v", err)
 		}
-		b.waitOn(ctx, nil, time.Minute)
+		b.waitOn(ctx, nil, proto.Paced(ParentPollEvery))
 	}
 }

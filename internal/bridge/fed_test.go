@@ -45,16 +45,16 @@ func TestParentRecordFreshness(t *testing.T) {
 	}
 	b.checkParentFreshLocked(10, 10, t0)
 	b.checkParentFreshLocked(10, 20, t0)
-	b.checkParentFreshLocked(10, 25, t0.Add(ParentStaleAfter/2))
+	b.checkParentFreshLocked(10, 25, t0.Add(parentStaleAfter()/2))
 	if len(open()) != 0 {
 		t.Fatalf("a record a little behind raised %q", open())
 	}
-	b.checkParentFreshLocked(12, 30, t0.Add(ParentStaleAfter+time.Second))
+	b.checkParentFreshLocked(12, 30, t0.Add(parentStaleAfter()+time.Second))
 	if a := open(); len(a) != 1 || !strings.Contains(a[0], "PARENT: the parent's host serves this swarm's record at "+
 		"size 12, and its witnesses cosigned size 20") {
 		t.Fatalf("alarms %q", a)
 	}
-	b.checkParentFreshLocked(20, 30, t0.Add(ParentStaleAfter+2*time.Second))
+	b.checkParentFreshLocked(20, 30, t0.Add(parentStaleAfter()+2*time.Second))
 	if len(open()) != 0 || !b.parentBehind.since.IsZero() {
 		t.Fatalf("a record that caught up left %q", open())
 	}
@@ -73,24 +73,24 @@ func TestParentUnreadRaisesParent(t *testing.T) {
 		return out
 	}
 	b.parentUnreadLocked(t0, nil)
-	b.parentUnreadLocked(t0.Add(ParentStaleAfter/2), nil)
+	b.parentUnreadLocked(t0.Add(parentStaleAfter()/2), nil)
 	if len(open()) != 0 {
 		t.Fatalf("a parent unread for a while raised %q", open())
 	}
-	b.parentUnreadLocked(t0.Add(ParentStaleAfter+time.Second), nil)
+	b.parentUnreadLocked(t0.Add(parentStaleAfter()+time.Second), nil)
 	if a := open(); len(a) != 1 || !strings.Contains(a[0], "PARENT: no host of the parent has served this swarm's "+
 		"record") {
 		t.Fatalf("alarms %q", a)
 	}
 	// A host that serves a record the bridge can't check under the keys it holds: the alarm says so, and why.
-	b.parentUnreadLocked(t0.Add(ParentStaleAfter+2*time.Second),
+	b.parentUnreadLocked(t0.Add(parentStaleAfter()+2*time.Second),
 		&parentUnchecked{errors.New("the checkpoint carries 0 of the 2 witness cosignatures it needs")})
 	if a := open(); len(a) != 1 || !strings.Contains(a[0], "that checks under the parent's keys this bridge holds") ||
 		!strings.Contains(a[0], "0 of the 2 witness cosignatures") {
 		t.Fatalf("alarms %q", a)
 	}
 	b.parentUnread = time.Time{}
-	b.checkParentFreshLocked(10, 10, t0.Add(ParentStaleAfter+2*time.Second))
+	b.checkParentFreshLocked(10, 10, t0.Add(parentStaleAfter()+2*time.Second))
 	if len(open()) != 0 {
 		t.Fatalf("a parent read again left %q", open())
 	}
