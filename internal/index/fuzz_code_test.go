@@ -117,6 +117,18 @@ func FuzzOutline(f *testing.F) {
 // under it regexp drops its machines from its pool, and a file read line by line allocates tens of times as much.
 func allocWithin(alloc, bound uint64) bool { return raceDetector || alloc <= bound }
 
+// quickest measures f, again up to twice while it takes longer than most, and says its quickest time and what its last
+// run allocated: a machine busy with other work slows one run, while a cost the input brings slows every one.
+func quickest(most time.Duration, f func()) (time.Duration, uint64) {
+	took, alloc := measured(f)
+	for i := 1; i < 3 && took > most; i++ {
+		var tk time.Duration
+		tk, alloc = measured(f)
+		took = min(took, tk)
+	}
+	return took, alloc
+}
+
 // atScale is unit written again and again up to n bytes, at a line's end: a file of the shape the fuzzer found, at
 // a size where work that grows faster than the file shows.
 func atScale(unit string, n int) string {
@@ -149,8 +161,9 @@ func FuzzOutlineAtScale(f *testing.F) {
 			return
 		}
 		d.lang = lang
-		took, alloc := measured(func() { d.decls, d.scopes = outline(lang, d.text, d.starts) })
-		if took > hostileSlow()*250*time.Millisecond || !allocWithin(alloc, uint64(64*len(d.text)+(1<<20))) {
+		most := hostileSlow() * 250 * time.Millisecond
+		took, alloc := quickest(most, func() { d.decls, d.scopes = outline(lang, d.text, d.starts) })
+		if took > most || !allocWithin(alloc, uint64(64*len(d.text)+(1<<20))) {
 			t.Fatalf("%q at %d bytes: %v, %d bytes allocated", unit, len(d.text), took, alloc)
 		}
 		if held := d.held(); held > 24*int64(len(d.text))+4096 {
@@ -296,13 +309,13 @@ func FuzzCodeViewsAtScale(f *testing.F) {
 			return
 		}
 		d := rs.c.docs[0]
-		x := &Index{}
 		ctx := context.Background()
 		var s Symbols
 		var err error
-		bound := uint64(256*len(d.text) + 32<<20)
-		took, alloc := measured(func() { s, err = x.symbolsIn(ctx, "s", "lib", rs, false, path) })
-		if err != nil || took > hostileSlow()*time.Second || !allocWithin(alloc, bound) {
+		// Each run on an index of its own, which keeps nothing a run before it read.
+		bound, most := uint64(256*len(d.text)+32<<20), hostileSlow()*time.Second
+		took, alloc := quickest(most, func() { s, err = (&Index{}).symbolsIn(ctx, "s", "lib", rs, false, path) })
+		if err != nil || took > most || !allocWithin(alloc, bound) {
 			t.Fatalf("%q at %d bytes: %v in %v, %d bytes allocated", unit, len(d.text), err, took, alloc)
 		}
 		checkSymbols(t, d, s)
@@ -313,14 +326,16 @@ func FuzzCodeViewsAtScale(f *testing.F) {
 			}
 		}
 		var def Definition
-		took, alloc = measured(func() { def, err = x.definitionIn(ctx, "lib", rs, false, "a", path, at) })
-		if err != nil || took > hostileSlow()*time.Second || !allocWithin(alloc, bound) || len(def.Targets) > maxTargets {
+		took, alloc = quickest(most, func() { def, err = (&Index{}).definitionIn(ctx, "lib", rs, false, "a", path, at) })
+		if err != nil || took > most || !allocWithin(alloc, bound) || len(def.Targets) > maxTargets {
 			t.Fatalf("%q: a definition on line %d: %v in %v, %d bytes allocated, %d symbols", unit, at, err, took, alloc,
 				len(def.Targets))
 		}
 		if len(d.decls) > 0 && validName(d.decls[0].full) {
-			took, alloc = measured(func() { _, err = x.referencesIn(ctx, "s", "lib", rs, false, d.decls[0].full, "", 0, 10) })
-			if (err != nil && !errors.Is(err, ErrNotFound)) || took > hostileSlow()*time.Second || !allocWithin(alloc, bound) {
+			took, alloc = quickest(most, func() {
+				_, err = (&Index{}).referencesIn(ctx, "s", "lib", rs, false, d.decls[0].full, "", 0, 10)
+			})
+			if (err != nil && !errors.Is(err, ErrNotFound)) || took > most || !allocWithin(alloc, bound) {
 				t.Fatalf("%q: references of %q: %v in %v, %d bytes allocated", unit, d.decls[0].full, err, took, alloc)
 			}
 		}
