@@ -8,7 +8,10 @@ const INDEX = (process.env.OAS_INDEX_URL || "http://localhost:8094").replace(/\/
 /** One segment of an address as it was sent: RFC 3986's path characters, and never a dot segment however spelled. */
 const SEGMENT = "(?!(?:\\.|%2[eE]){1,2}(?:/|$))[A-Za-z0-9._~!$&'()*+,;=:@%-]+";
 
-type PathItem = { get: { responses: Record<string, unknown> } };
+type PathItem = { get: { responses: Record<string, { $ref?: string; "x-responses"?: string[] }> } };
+
+/** The errors a documented answer names: its own, or each of those that share its status. */
+const named = (r: { $ref?: string; "x-responses"?: string[] }) => r["x-responses"] ?? (r.$ref ? [r.$ref.split("/").pop() ?? ""] : []);
 
 /**
  * Every read the Index API documents but its event stream (a rewrite in next.config.ts passes that on as it comes, and
@@ -20,7 +23,8 @@ const OPS = Object.entries((doc as unknown as { paths: Record<string, PathItem> 
   .filter(([path]) => !path.endsWith("/stream"))
   .map(([path, item]) => ({
     re: new RegExp(`^${path.replace(/\./g, "\\.").replace(/\{[^}]+\}/g, SEGMENT)}$`),
-    heavy: "500" in item.get.responses || "503" in item.get.responses,
+    // Loading is the 503 every read of a swarm answers while the index starts, which costs it nothing.
+    heavy: Object.entries(item.get.responses).some(([status, r]) => (status === "500" || status === "503") && named(r).some((n) => n !== "Loading")),
   }));
 
 /** What one visitor may ask of the index through this process past the CDN, and what everyone may. A code page's

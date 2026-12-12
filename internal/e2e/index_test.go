@@ -153,6 +153,9 @@ func TestIndexServesWhatASwarmDoes(t *testing.T) {
 	}
 
 	var detail index.Detail
+	for i := 0; i < 200 && !x.Ready(); i++ {
+		time.Sleep(50 * time.Millisecond) // till then the directory answers 503
+	}
 	for i := 0; i < 200; i++ {
 		var list []index.Summary
 		get("/v1/swarms", &list)

@@ -77,14 +77,20 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now oas-index
 ```
 
-<!-- rehearse: any: 2026/12/04 12:31:09 -->
+<!-- rehearse: any: 2026/12/04 12:31:09 1.2s -->
 ```sh on=index
 sudo journalctl -u oas-index -o cat -n 5 --no-pager
 ```
 
 ```output
+…
 2026/12/04 12:31:09 index in /var/lib/oas/index serving on 127.0.0.1:8094
+…
+index 2026/12/04 12:31:09 ready in 1.2s, listing 1 swarm
+…
 ```
+
+It is ready once it has read each host's catalog and loaded every swarm it follows from its folder, a minute or two for a big swarm. Until then it answers its directory and every read of a swarm `503` with `Retry-After`, never an empty directory or a swarm it doesn't know, so a site or a cache in front of it keeps nothing wrong meanwhile.
 
 ```sh on=index
 sudo apt update

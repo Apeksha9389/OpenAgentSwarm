@@ -22,7 +22,7 @@ export type Schema = {
 
 export type Param = { name: string; in: "path" | "query" | "header"; required: boolean; description: string; schema: Schema };
 
-type Response = { $ref?: string; description?: string; content?: Record<string, { schema?: Schema; "x-events"?: Record<string, Schema> }> };
+type Response = { $ref?: string; description?: string; "x-responses"?: string[]; content?: Record<string, { schema?: Schema; "x-events"?: Record<string, Schema> }> };
 
 export type Operation = {
   path: string;
@@ -90,12 +90,15 @@ export function answer(op: Operation): { media: string; schema?: Schema; events?
   return { media, schema: body.schema, events: body["x-events"] };
 }
 
-/** The errors an endpoint may answer: their status and what each means. */
+/** The errors an endpoint may answer: their status and what each means, each of those that share a status too. */
 export function errorsOf(op: Operation): { status: string; name: string; about: string }[] {
   return Object.entries(op.responses).flatMap(([status, r]) => {
-    const name = r.$ref?.split("/").pop();
-    const known = name && Object.hasOwn(SPEC.components.responses, name) ? SPEC.components.responses[name] : undefined;
-    return status === "200" || !name || !known ? [] : [{ status, name, about: known.description }];
+    if (status === "200") return [];
+    const names = r["x-responses"] ?? [r.$ref?.split("/").pop() ?? ""];
+    return names.flatMap((name) => {
+      const known = name && Object.hasOwn(SPEC.components.responses, name) ? SPEC.components.responses[name] : undefined;
+      return known ? [{ status, name, about: known.description ?? "" }] : [];
+    });
   });
 }
 

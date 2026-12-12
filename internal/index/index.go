@@ -76,6 +76,11 @@ type Index struct {
 	// registry's for them.
 	hosts   []hostRead
 	entries map[string]Host
+	// ready is set once a discovery has ended, every swarm it found to follow loaded; loading names the swarms being
+	// loaded, by id, with their host and handle, before the first discovery ends and as later ones find more.
+	ready   atomic.Bool
+	loading map[string]loadingSwarm
+	began   time.Time
 
 	codeOnce sync.Once
 	codeR    *codeReader
@@ -112,13 +117,30 @@ type repoCommits struct {
 	commits []Commit
 }
 
+// loadingSwarm is a swarm whose replica the index is loading: replaying its log from disk, as it does for every
+// swarm it follows after a start, and catching up with its host.
+type loadingSwarm struct{ host, handle string }
+
 // New makes an index keeping its replicas in dir. The folder is made absolute, since bridges run git inside their
 // mirrors and hand it paths under dir.
 func New(dir string, hosts func() ([]string, error)) *Index {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
-	return &Index{Dir: dir, Hosts: hosts, Log: log.New(os.Stderr, "index ", log.LstdFlags), swarms: map[string]*tracked{}}
+	return &Index{Dir: dir, Hosts: hosts, Log: log.New(os.Stderr, "index ", log.LstdFlags), swarms: map[string]*tracked{},
+		loading: map[string]loadingSwarm{}, began: time.Now()}
+}
+
+// Ready says whether the index has loaded the swarms it follows: its first discovery has ended, each swarm it found
+// to follow replayed from disk. Until then it answers the directory and every read of a swarm with 503, rather than
+// with an empty directory or a swarm it doesn't know yet.
+func (x *Index) Ready() bool { return x.ready.Load() }
+
+// Loading is how many swarms the index is loading now.
+func (x *Index) Loading() int {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return len(x.loading)
 }
 
 // Run reads the hosts' catalogs, follows their swarms and refreshes repository histories until ctx ends.
@@ -130,9 +152,13 @@ func (x *Index) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		x.Discover(ctx)
 		x.refresh(ctx)
+		wait := every
+		if !x.ready.Load() {
+			wait = min(wait, readyRetry) // a catalog it couldn't read holds the index's readiness up: read it again soon
+		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(every):
+		case <-time.After(wait):
 		}
 	}
 }
@@ -143,11 +169,13 @@ func (x *Index) Run(ctx context.Context) {
 func (x *Index) Discover(ctx context.Context) {
 	if err := os.MkdirAll(x.Dir, 0o700); err != nil {
 		x.Log.Printf("index folder: %v", err)
+		x.settle(false)
 		return
 	}
 	urls, err := x.Hosts()
 	if err != nil {
 		x.Log.Printf("hosts: %v", err)
+		x.settle(false)
 		return
 	}
 	var entries map[string]Host
@@ -231,13 +259,23 @@ func (x *Index) Discover(ctx context.Context) {
 			}
 			x.mu.Unlock()
 			t = &tracked{cat: sw, listedBy: r.host, host: host, handle: handle, commits: map[string]repoCommits{}}
-			if sw.JoinMode == "open" && !x.follow(ctx, t) {
-				continue
+			ok = true
+			if sw.JoinMode == "open" {
+				// A read of the swarm meanwhile is told to come back, not that the index doesn't know it.
+				x.mu.Lock()
+				x.loading[sw.ID] = loadingSwarm{host: host, handle: handle}
+				x.mu.Unlock()
+				ok = x.follow(ctx, t)
 			}
-			seen[sw.ID] = true
 			x.mu.Lock()
-			x.swarms[sw.ID] = t
+			delete(x.loading, sw.ID)
+			if ok {
+				x.swarms[sw.ID] = t
+			}
 			x.mu.Unlock()
+			if ok {
+				seen[sw.ID] = true
+			}
 		}
 	}
 	x.mu.Lock()
@@ -251,6 +289,35 @@ func (x *Index) Discover(ctx context.Context) {
 		delete(x.swarms, id)
 	}
 	x.mu.Unlock()
+	whole := true
+	for _, r := range reads {
+		whole = whole && r.ok
+	}
+	x.settle(whole)
+}
+
+// readyRetry is how soon a discovery that left the index not ready runs again.
+const readyRetry = 5 * time.Second
+
+// ReadyWait is the longest a host whose catalog can't be read holds up the index's readiness after a start: past it,
+// the index serves the swarms it has loaded, and /v1/hosts says which catalog it couldn't read.
+const ReadyWait = 2 * time.Minute
+
+// settle marks the index ready once a discovery has read every host's catalog and loaded each swarm they list to
+// follow, or, when a catalog couldn't be read, once ReadyWait has passed since the index began.
+func (x *Index) settle(whole bool) {
+	if x.ready.Load() || !whole && time.Since(x.began) < ReadyWait {
+		return
+	}
+	x.mu.Lock()
+	n := len(x.swarms)
+	x.mu.Unlock()
+	x.ready.Store(true)
+	swarms := "swarms"
+	if n == 1 {
+		swarms = "swarm"
+	}
+	x.Log.Printf("ready in %s, listing %d %s", time.Since(x.began).Round(time.Millisecond), n, swarms)
 }
 
 // accept checks a catalog entry against the listed host whose catalog named it: a host lists only its own swarms,
@@ -289,6 +356,9 @@ func (x *Index) follow(ctx context.Context, t *tracked) bool {
 	if t.b.CheckpointEvery <= 0 {
 		t.b.CheckpointEvery = 5 * time.Second
 	}
+	// The log the replica holds is turned into events and threads before any reader can see the swarm, so without the
+	// index's lock, which the first read would otherwise hold for the whole log.
+	t.scan()
 	fctx, cancel := context.WithCancel(ctx)
 	t.cancel, t.done = cancel, fctx.Done()
 	go func() {
@@ -1007,7 +1077,8 @@ func (t snap) detail(now uint64) Detail {
 	return d
 }
 
-// Handler serves the index's API. Everything is public and read-only, with CORS open to any origin.
+// Handler serves the index's API. Everything is public and read-only, with CORS open to any origin. Until the index
+// is ready (Ready), the directory and every read of a swarm answer 503 with Retry-After.
 func (x *Index) Handler() http.Handler {
 	mux := http.NewServeMux()
 	writeAge := func(w http.ResponseWriter, v any, age int) {
@@ -1017,7 +1088,14 @@ func (x *Index) Handler() http.Handler {
 		json.NewEncoder(w).Encode(v)
 	}
 	write := func(w http.ResponseWriter, v any) { writeAge(w, v, 5) }
-	mux.HandleFunc("GET /v1/healthz", func(w http.ResponseWriter, r *http.Request) { write(w, Health{OK: "yes"}) })
+	mux.HandleFunc("GET /v1/healthz", func(w http.ResponseWriter, r *http.Request) { write(w, x.health()) })
+	mux.HandleFunc("GET /v1/readyz", func(w http.ResponseWriter, r *http.Request) {
+		if h := x.health(); !h.Ready {
+			loadingAnswer(w, fmt.Sprintf("the index is loading the swarms it follows (%d now); try again shortly", h.Loading))
+			return
+		}
+		writeAge(w, x.health(), 0)
+	})
 	mux.HandleFunc("GET /v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -1150,7 +1228,67 @@ func (x *Index) Handler() http.Handler {
 		v, err := x.Diff(ctx, r.PathValue("id"), r.PathValue("repo"), q.Get("from"), q.Get("to"))
 		code(w, v, err, true)
 	})
-	return mux
+	return x.gate(mux)
+}
+
+// health is what /v1/healthz and /v1/readyz answer.
+func (x *Index) health() Health {
+	return Health{OK: "yes", Ready: x.Ready(), Loading: x.Loading()}
+}
+
+// loadingRetry is the Retry-After of an answer the index gives while it loads.
+const loadingRetry = "10"
+
+// loadingAnswer is the 503 a read gets while the index loads what it asks about, kept by no cache.
+func loadingAnswer(w http.ResponseWriter, why string) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Retry-After", loadingRetry)
+	http.Error(w, why, http.StatusServiceUnavailable)
+}
+
+// gate answers a read the index can't answer yet with 503: the directory, the counts and feeds across swarms, and every
+// read of a swarm, until the index is ready; and after, a read of a swarm it has just begun to follow, until that swarm
+// is loaded. An empty directory or a 404 then would be kept by caches, as a site's pages are, after the index has
+// loaded the swarm.
+func (x *Index) gate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if why := x.unready(r); why != "" {
+			loadingAnswer(w, why)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// unready says why the index can't answer r yet, or "" when it can.
+func (x *Index) unready(r *http.Request) string {
+	p := r.URL.Path
+	if !gatedPath(p) {
+		return ""
+	}
+	id, swarm := strings.CutPrefix(p, "/v1/swarms/")
+	if !x.ready.Load() {
+		return "the index is loading the swarms it follows, as it does after it starts; try again shortly"
+	}
+	id, _, _ = strings.Cut(id, "/")
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if len(x.loading) == 0 {
+		return ""
+	}
+	if _, loading := x.loading[id]; swarm && loading && x.swarms[id] == nil {
+		return "the index has just begun to follow this swarm and is loading it; try again shortly"
+	}
+	if p == "/v1/lookup" {
+		q := r.URL.Query()
+		for _, l := range x.loading {
+			if l.host == strings.ToLower(q.Get("host")) && l.handle == q.Get("handle") {
+				return "the index has just begun to follow this swarm and is loading it; try again shortly"
+			}
+		}
+	}
+	return ""
 }
 
 func limit(r *http.Request) int {

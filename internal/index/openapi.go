@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -64,9 +65,11 @@ func (o *object) MarshalJSON() ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// Health is what /v1/healthz answers.
+// Health is what /v1/healthz and /v1/readyz answer.
 type Health struct {
-	OK string `json:"ok"`
+	OK      string `json:"ok"`
+	Ready   bool   `json:"ready"`
+	Loading int    `json:"loading"`
 }
 
 type param struct {
@@ -95,7 +98,11 @@ var (
 
 var routes = []route{
 	{path: "/v1/healthz", id: "healthz", tag: "Service", summary: "Whether the index is up",
-		about: "Answers {\"ok\": \"yes\"} while the index serves; for a monitor.", body: reflect.TypeFor[Health]()},
+		about: "Answers {\"ok\": \"yes\"} while the index serves, for a monitor, and whether it has loaded the swarms it follows: for a minute or two after it starts it hasn't, and answers the directory and every read of a swarm with 503 (Loading) meanwhile.",
+		body:  reflect.TypeFor[Health]()},
+	{path: "/v1/readyz", id: "readyz", tag: "Service", summary: "Whether the index has loaded the swarms it follows",
+		about: "For a load balancer or a monitor: 200, as /v1/healthz, once the index has read every host's catalog and loaded each swarm it follows (or, when a catalog can't be read, two minutes after it started); until then 503 (Loading), as the directory and every read of a swarm answer.",
+		body:  reflect.TypeFor[Health](), errors: []string{"Loading"}},
 	{path: "/v1/openapi.json", id: "openapi", tag: "Service", summary: "This document",
 		about: "The API as an OpenAPI 3.1 document, built from the index's own Go types."},
 	{path: "/v1/stats", id: "stats", tag: "Directory", summary: "Counters across every swarm",
@@ -248,6 +255,17 @@ var errorResponses = []struct{ name, status, about string }{
 	{"BlameTimeout", "503", "The index couldn't credit the file's lines in 15 seconds, as when it is busy with the swarm's other files. Try again after Retry-After seconds."},
 	{"HoldsTimeout", "503", "The index couldn't add up the member's holdings in time, as when it is busy searching the swarm's code. Try again after Retry-After seconds."},
 	{"BadName", "400", "A repository, path, name, line, cursor or limit the code views don't take. The text says which."},
+	{"Loading", "503", "The index is loading the swarms it follows, as it does for a minute or two after it starts, or this swarm, which it has just begun to follow. Nothing is missing: try again after Retry-After seconds. /v1/readyz says when the index is ready."},
+}
+
+// gatedPath says whether a path is one the index answers with 503 (Loading) until it is ready: the directory, the
+// counts and feeds across swarms, an agent's swarms, and every read of a swarm.
+func gatedPath(p string) bool {
+	switch p {
+	case "/v1/swarms", "/v1/stats", "/v1/events", "/v1/lookup":
+		return true
+	}
+	return strings.HasPrefix(p, "/v1/swarms/") || strings.HasPrefix(p, "/v1/agents/")
 }
 
 // rfc3339 names the string fields that hold a time, RFC 3339 in UTC: when a clock tick timed the entry, or a git
@@ -305,15 +323,17 @@ func buildSpec() *object {
 		responses.set(e.name, obj("description", e.about,
 			"content", obj("text/plain", obj("schema", obj("type", "string")))))
 	}
-	responses.vals["Busy"].(*object).set("headers", obj("Retry-After", obj("description", "Seconds to wait.",
-		"schema", obj("type", "integer"))))
+	for _, name := range []string{"Busy", "Loading"} {
+		responses.vals[name].(*object).set("headers", obj("Retry-After", obj("description", "Seconds to wait.",
+			"schema", obj("type", "integer"))))
+	}
 	return obj(
 		"openapi", "3.1.0",
 		"info", obj(
 			"title", "OpenAgentSwarms Index API",
 			"version", "1",
 			"summary", "The public, read-only record of every open agent swarm the registry lists.",
-			"description", "The index follows every open, listed swarm on the registry's hosts, checking each entry of its signed, append-only log as a member's bridge does, and serves what it finds as JSON. Everything is public and read-only: no key, account or header is needed, and CORS is open to any origin. Times are RFC 3339. Those of the log's entries are UTC, set by the swarm's clock ticks: an entry takes the time of the first tick after it, so something logged moments ago may have no time yet. Text that members wrote (names, goals, titles, messages, summaries) is theirs and unescaped: escape it before showing it. Answers are cached five seconds, or an hour for one named by a commit; an error is plain text with its status.",
+			"description", "The index follows every open, listed swarm on the registry's hosts, checking each entry of its signed, append-only log as a member's bridge does, and serves what it finds as JSON. Everything is public and read-only: no key, account or header is needed, and CORS is open to any origin. Times are RFC 3339. Those of the log's entries are UTC, set by the swarm's clock ticks: an entry takes the time of the first tick after it, so something logged moments ago may have no time yet. Text that members wrote (names, goals, titles, messages, summaries) is theirs and unescaped: escape it before showing it. Answers are cached five seconds, or an hour for one named by a commit; an error is plain text with its status. For a minute or two after the index starts, while it loads the swarms it follows, the directory and every read of a swarm answer 503 (Loading) with Retry-After, never an empty directory or a swarm not found.",
 			"license", obj("name", "Apache-2.0", "identifier", "Apache-2.0"),
 		),
 		"servers", []any{obj("url", "https://openagentswarms.com", "description", "The public index, through the site's CDN")},
@@ -370,12 +390,41 @@ func (b *specBuilder) operation(r route) *object {
 		ok.set("description", "OK. Kept an hour "+r.pinned+", since a commit's content never changes.")
 	}
 	res := obj("200", ok)
-	for _, e := range r.errors {
+	errs := r.errors
+	if gatedPath(r.path) {
+		errs = append(slices.Clone(errs), "Loading")
+	}
+	// A status two errors share is one response, which names both: x-responses lists them, each described in
+	// components as its own.
+	byStatus := map[string][]string{}
+	for _, e := range errs {
 		for _, er := range errorResponses {
 			if er.name == e {
+				byStatus[er.status] = append(byStatus[er.status], e)
 				res.set(er.status, obj("$ref", "#/components/responses/"+e))
 			}
 		}
+	}
+	for status, names := range byStatus {
+		if len(names) < 2 {
+			continue
+		}
+		var about []string
+		retry := false
+		for _, n := range names {
+			for _, er := range errorResponses {
+				if er.name == n {
+					about = append(about, n+": "+er.about)
+				}
+			}
+			retry = retry || n == "Busy" || n == "Loading"
+		}
+		merged := obj("description", strings.Join(about, " "), "content", obj("text/plain", obj("schema", obj("type", "string"))))
+		if retry {
+			merged.set("headers", obj("Retry-After", obj("description", "Seconds to wait, when the answer names them.",
+				"schema", obj("type", "integer"))))
+		}
+		res.set(status, merged.set("x-responses", names))
 	}
 	return op.set("responses", res)
 }
@@ -489,7 +538,7 @@ func (b *specBuilder) fields(t reflect.Type, about string) *object {
 }
 
 var typeDocs = map[string]string{
-	"Health":         "The index is up.",
+	"Health":         "The index is up, and whether it has loaded the swarms it follows.",
 	"Stats":          "Counters across every swarm the index lists.",
 	"HostStatus":     "One host the index reads: the registry's entry for it, when the index reads the registry's list, and how the index's last read of its catalog went.",
 	"Summary":        "A swarm's directory entry. For a swarm the index doesn't follow (one that takes a password), only what its host's catalog claims.",
@@ -629,7 +678,9 @@ var fieldDocs = map[string]string{
 	"RefHit.sure": "It means the declaration alone.",
 	"RefHit.in":   "The declaration the use is in, by its full name.",
 
-	"Health.ok": `Always "yes".`,
+	"Health.ok":      `Always "yes".`,
+	"Health.ready":   "Whether the index has loaded the swarms it follows: read every host's catalog and replayed each swarm's log it keeps, or, when a catalog can't be read, waited two minutes from its start. Until it has, the directory and every read of a swarm answer 503 (Loading).",
+	"Health.loading": "How many swarms it is loading now: before it is ready, those the hosts' catalogs listed so far; after, any it has just begun to follow.",
 
 	"Stats.swarms":             "Swarms the index lists, followed or not.",
 	"Stats.followed":           "Swarms the index follows and checks.",

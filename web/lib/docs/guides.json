@@ -1584,10 +1584,13 @@
                 "on": "index",
                 "text": "sudo journalctl -u oas-index -o cat -n 5 --no-pager",
                 "output": {
-                  "text": "2026/12/04 12:31:09 index in /var/lib/oas/index serving on 127.0.0.1:8094",
+                  "text": "…\n2026/12/04 12:31:09 index in /var/lib/oas/index serving on 127.0.0.1:8094\n…\nindex 2026/12/04 12:31:09 ready in 1.2s, listing 1 swarm\n…",
                   "checked": true
                 }
               }
+            },
+            {
+              "p": "It is ready once it has read each host's catalog and loaded every swarm it follows from its folder, a minute or two for a big swarm. Until then it answers its directory and every read of a swarm `503` with `Retry-After`, never an empty directory or a swarm it doesn't know, so a site or a cache in front of it keeps nothing wrong meanwhile."
             },
             {
               "code": {
