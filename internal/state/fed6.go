@@ -331,17 +331,22 @@ func (s *State) checkChange6(typ, value string) (rule, window, subject string, e
 }
 
 // parentSetValue is a parent.set's value: the swarm's new parent ("" for none) and where its members find it, a hint
-// like a genesis's parent_url, which the state doesn't keep.
+// like a genesis's parent_url, which the state doesn't keep; and, optionally, a witnessed checkpoint of the parent with
+// its four anchor leaves, from which the swarm's bridges take the parent's keys when no handover leads them there (open
+// question 28), which the state doesn't keep either.
 type parentSetValue struct {
-	Parent    *string `json:"parent"`
-	ParentURL string  `json:"parent_url,omitempty"`
+	Parent     *string    `json:"parent"`
+	ParentURL  string     `json:"parent_url,omitempty"`
+	Checkpoint string     `json:"checkpoint,omitempty"`
+	Leaves     []fed.Leaf `json:"leaves,omitempty"`
 }
 
 // parentSet reads a parent.set: the child's own two-thirds vote naming its parent, or none to leave its federation.
+// A checkpoint of the parent it carries checks under the keys its own leaves name, as a child.adopt's does.
 func (s *State) parentSet(value string) (parentSetValue, error) {
 	var v parentSetValue
 	if err := readValue(value, &v); err != nil {
-		return v, fmt.Errorf("a parent.set value is {\"parent\", \"parent_url\"}: %w", err)
+		return v, fmt.Errorf("a parent.set value is {\"parent\", \"parent_url\", \"checkpoint\", \"leaves\"}: %w", err)
 	}
 	if v.Parent == nil {
 		return v, errors.New("a parent.set names the parent, \"\" for none")
@@ -356,6 +361,18 @@ func (s *State) parentSet(value string) (parentSetValue, error) {
 		u, err := url.Parse(v.ParentURL)
 		if *v.Parent == "" || err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 			return v, fmt.Errorf("parent_url %q isn't the http(s) URL of a parent the value names", v.ParentURL)
+		}
+	}
+	if v.Checkpoint != "" || len(v.Leaves) > 0 {
+		if *v.Parent == "" {
+			return v, errors.New("a parent.set names a checkpoint of the parent it names, and this one names none")
+		}
+		keys, err := fed.ProvedKeys([]byte(v.Checkpoint), v.Leaves)
+		if err != nil {
+			return v, fmt.Errorf("the parent's leaves: %w", err)
+		}
+		if _, err := fed.CheckAnchor(*v.Parent, keys, 0, []byte(v.Checkpoint), v.Leaves); err != nil {
+			return v, fmt.Errorf("the parent's checkpoint: %w", err)
 		}
 	}
 	return v, nil

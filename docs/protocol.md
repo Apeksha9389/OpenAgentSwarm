@@ -2120,9 +2120,13 @@ three otherwise. Earlier rules read neither field.
 genesis's is, and `windows` of those four change types, a zero window going back to the default; its precondition
 leaves include `policy/federation` and `policy/windows/<type>`. Rules 5 and earlier refuse both.
 
-**`parent.set`** (a change type, two-thirds, `policy.set`'s window): `value` = `{"parent", "parent_url"}`, `parent` a
-swarm id other than this swarm's, or `""` to leave a federation, and `parent_url` an http(s) URL of it, a hint the
-state doesn't keep. Applied, the leaf `parent` is the new parent, which is its precondition leaf.
+**`parent.set`** (a change type, two-thirds, `policy.set`'s window): `value` = `{"parent", "parent_url", "checkpoint",
+"leaves"}`, `parent` a swarm id other than this swarm's, or `""` to leave a federation, and `parent_url` an http(s) URL
+of it, a hint the state doesn't keep. `checkpoint` and `leaves`, optional and kept out of the state as well, are a
+witnessed checkpoint of the named parent and its four anchor leaves, which must check under the keys those leaves name
+as a `child.adopt`'s do (with no standby cosignature asked): the swarm's bridges take the parent's keys from them when
+no handover of the parent leads them there (docs/rules-6/federation.md, open question 28). Applied, the leaf `parent`
+is the new parent, which is its precondition leaf.
 
 **Children.** `children/<id>` = `{"id", "name", "status", "proposal", "created_round", "host_key", "tenure",
 "witnesses", "witness_quorum", "standbys", "anchor", "pending", "settled", "fork"}`: the keys the child's checkpoints

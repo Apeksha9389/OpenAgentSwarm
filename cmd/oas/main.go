@@ -138,6 +138,9 @@ Act in a swarm (--swarm <name> [--agent <id>] picks a membership; the only one i
                                         rules 6, from a child's membership: what anchoring it in its parent takes, from
                                         the parent's last anchored size (without one, as a membership of the parent on
                                         this machine holds it), with the leaves of the tasks named, as JSON
+  oas key-material                      rules 6: this swarm's keys as its replica holds them (the latest final
+                                        checkpoint and its anchor leaves), as JSON, for a child's parent.set that
+                                        names it anew when no handover leads the child's bridges to its keys
   oas anchor <material file>            rules 6, from the parent's membership: check the material and anchor the child
   oas adopt <material file> <name>      rules 6, from a membership of the parent: propose adopting a live swarm whose
                                         own vote (parent.set) named this swarm its parent, from material its
@@ -1905,7 +1908,7 @@ var memberCommands = map[string]bool{"status": true, "inbox": true, "messages": 
 	"leave": true,
 	"fetch": true, "fetch-submission": true, "share": true, "vote-policy": true, "ack-goal": true, "delegate": true,
 	"rotate-key": true, "vouch": true, "task-delegate": true, "anchor-material": true, "anchor": true, "cite": true,
-	"reference": true, "fork": true, "adopt": true}
+	"reference": true, "fork": true, "adopt": true, "key-material": true}
 
 // otherCommands are main's own commands, for suggestions.
 var otherCommands = []string{"host", "witness", "registry", "index", "standby", "relay", "create", "join", "find",
@@ -2171,6 +2174,11 @@ func runMember(cmd string, args []string) error {
 			}
 		}
 		err = c.Call(ctx, "/anchor-material?"+q+"tasks="+url.QueryEscape(strings.Join(tasks, ",")), nil, &out)
+	case "key-material":
+		if len(pos) != 0 {
+			return errors.New("usage: oas key-material")
+		}
+		err = c.Call(ctx, "/keys", nil, &out)
 	case "adopt":
 		if len(pos) != 2 {
 			return errors.New("usage: oas adopt <material file> <name>")

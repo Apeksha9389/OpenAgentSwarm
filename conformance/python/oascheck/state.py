@@ -191,7 +191,7 @@ ACTIONS6 = {"child.anchor": dict(child=STR, checkpoint=STR, consistency=listof(S
             "task.create": dict(origin=ptr(ORIGIN))}
 REBIND = struct(child=STR, checkpoint=STR, consistency=listof(STR), leaves=listof(LEAF))
 ADOPT = struct(child=STR, name=STR, checkpoint=STR, leaves=listof(LEAF))
-PARENT_SET = struct(parent=ptr(STR), parent_url=STR)
+PARENT_SET = struct(parent=ptr(STR), parent_url=STR, checkpoint=STR, leaves=listof(LEAF))
 # Rules 5: an audit draws a panel of two, so a disagreement has a majority with no later draw.
 AUDIT_PANEL = 2
 
@@ -3493,6 +3493,20 @@ class State:
         if v["parent_url"]:
             if not v["parent"] or not web_url(v["parent_url"]):
                 raise rule("parent_url %r isn't the http(s) URL of a parent the value names" % v["parent_url"])
+        if v["checkpoint"] or v["leaves"]:
+            # A checkpoint of the parent its bridges take the parent's keys from (open question 28), checked under the
+            # keys its own leaves name and not kept.
+            if not v["parent"]:
+                raise rule("a parent.set names a checkpoint of the parent it names, and this one names none")
+            leaves = [fed_leaf(l) for l in v["leaves"] or []]
+            try:
+                _, keys, _ = fed.read_leaves((v["checkpoint"] or "").encode("utf-8"), leaves)
+            except (ValueError, KeyError, TypeError, AttributeError, UnicodeError) as e:
+                raise rule("the parent's leaves: %s" % e)
+            try:
+                fed.checked(v["parent"], keys, 0, v["checkpoint"].encode("utf-8"), leaves)
+            except (ValueError, KeyError, TypeError, AttributeError, UnicodeError) as e:
+                raise rule("the parent's checkpoint: %s" % e)
         return v
 
     def child_adopt(self, value, entry):

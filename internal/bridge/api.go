@@ -537,6 +537,9 @@ func (b *Bridge) api() http.Handler {
 			warning = strings.TrimPrefix(warning+"; "+fw, "; ")
 		}
 		b.mu.Unlock()
+		if pw := b.parentSetWarning(r.Context(), in.Type, in.Value); pw != "" {
+			warning = strings.TrimPrefix(warning+"; "+pw, "; ")
+		}
 		action := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": in.Type,
 			"value": in.Value}, "rationale": in.Rationale}
 		if in.Reconfirms != "" {
@@ -594,6 +597,9 @@ func (b *Bridge) api() http.Handler {
 					return
 				} else if err != nil {
 					warning = "sent anyway: " + err.Error()
+				}
+				if pw := b.parentSetWarning(r.Context(), p.Type, p.Value); pw != "" {
+					warning = strings.TrimPrefix(warning+"; "+pw, "; ")
 				}
 			}
 		}
@@ -708,6 +714,14 @@ func (b *Bridge) api() http.Handler {
 			tasks = strings.Split(t, ",")
 		}
 		m, err := b.AnchorMaterial(r.Context(), from, tasks)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		j(w, m)
+	})
+	mux.HandleFunc("GET /keys", func(w http.ResponseWriter, r *http.Request) {
+		m, err := b.KeyMaterial()
 		if err != nil {
 			fail(w, err)
 			return

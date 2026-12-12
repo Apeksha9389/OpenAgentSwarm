@@ -177,7 +177,7 @@ var cmdGroups = []docGroup{
 		ID:       "federation",
 		Title:    "Federate swarms",
 		Summary:  "Rules 6: a parent swarm creates child swarms by vote, anchors their checkpoints, delegates tasks to them and accepts a task on a child's result, which anyone can check from a reference.",
-		Commands: []string{"task-delegate", "anchor-material", "anchor", "adopt", "cite", "reference", "fork"},
+		Commands: []string{"task-delegate", "anchor-material", "anchor", "adopt", "key-material", "cite", "reference", "fork"},
 		Also:     []string{"propose", "verify"},
 		Links:    []docLink{learnLog},
 	},
@@ -912,6 +912,18 @@ var cmdDocs = []cmdText{
 		env:      memberEnv,
 		examples: []docExample{{"oas anchor-material t-9f8e7d > material.json", "With a membership of the parent on this machine."}, {"oas anchor-material 0 t-9f8e7d > material.json", "A first anchor."}},
 		see:      []string{"anchor", "cite"},
+		links:    []docLink{learnLog},
+	},
+	{
+		name:    "key-material",
+		summary: "Rules 6: this swarm's keys as this membership's replica holds them, as JSON.",
+		about: []string{
+			"It prints the bridge's latest final checkpoint of this swarm, with the four leaves an anchor proves at it (host_key, tenure, policy and parent), which check under the keys they name, and where the bridge reads the swarm.",
+			"A child's bridge follows its parent's keys along the handovers the parent's host logs. When none leads there (the parent's old witnesses were gone before any cosigned past a change of witnesses, or it exited to a standby added since its last handover), a child's bridge with a membership of the parent on the same machine takes the keys from that membership itself; for the child's other members, its voters pass a parent.set naming the parent anew with this material: oas propose parent.set '{\"parent\": \"<the parent's id>\", \"parent_url\": \"<its URL>\", \"checkpoint\": ..., \"leaves\": [...]}'. A voter's bridge compares those keys with its own replica of the parent, when it has one on the machine, and warns when they differ.",
+		},
+		env:      memberEnv,
+		examples: []docExample{{"oas key-material > parent-keys.json", "From a membership of the parent."}},
+		see:      []string{"propose", "anchor-material"},
 		links:    []docLink{learnLog},
 	},
 	{

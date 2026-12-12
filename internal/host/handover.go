@@ -223,10 +223,14 @@ func (s *Swarm) saveHandoversLocked(list []Handover) {
 	}
 }
 
+// faultNoHandover, set only in a build with the faults tag, makes a host hand over no key change: as when the old
+// witnesses are gone before any cosigns past it.
+var faultNoHandover func(s *Swarm) bool
+
 // handoverDueLocked says whether the state names other keys than the newest handover, and, when its witnesses
 // changed, the old witness rule a handover's checkpoint must also meet. Call with s.mu held.
 func (s *Swarm) handoverDueLocked() (due bool, oldVKeys []string, oldQuorum int) {
-	if !s.ho.ready || s.st.RulesIn() < 6 || keysOf(s.st).Same(s.ho.keys) {
+	if !s.ho.ready || s.st.RulesIn() < 6 || keysOf(s.st).Same(s.ho.keys) || faultNoHandover != nil && faultNoHandover(s) {
 		return false, nil, 0
 	}
 	if !keysOf(s.st).SameWitnesses(s.ho.keys) {

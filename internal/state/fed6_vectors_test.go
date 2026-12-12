@@ -592,6 +592,43 @@ func fedVectors() []vector {
 			}
 			mustFailWith(c.t, origin(p2), "parent")
 		}},
+		{"fed/parent.set may name the parent anew with a checkpoint of it, checked and not kept", func(c *vctx) {
+			p1 := "oas1" + strings.Repeat("b", 52)
+			v := c.world("all", 1, func(g *Genesis) { g.Rules, g.Parent = 6, p1 })
+			par := fedtest.New(p1, "oas1"+strings.Repeat("h", 52), "parent", 3, 2, 2)
+			par.Append("genesis", 1)
+			other := fedtest.New("oas1"+strings.Repeat("c", 52), "oas1"+strings.Repeat("h", 52), "other", 3, 2, 2)
+			other.Append("genesis", 1)
+			named := func(ch *fedtest.Child, parent string, cosigs int) map[string]any {
+				return map[string]any{"parent": parent, "checkpoint": string(ch.Checkpoint(cosigs, 0)),
+					"leaves": ch.AnchorLeaves()}
+			}
+			noLeaves := named(par, p1, 2)
+			delete(noLeaves, "leaves")
+			for _, bad := range []struct {
+				value map[string]any
+				want  string
+			}{
+				{named(par, "", 2), "names none"},
+				{named(other, p1, 2), "the parent's checkpoint"},
+				{named(par, p1, 1), "the parent's checkpoint"},
+				{noLeaves, "the parent's leaves"},
+			} {
+				_, err := v.propose(v.founder, "parent.set", jsonOf(bad.value))
+				mustFailWith(c.t, err, bad.want)
+			}
+			good := named(par, p1, 2)
+			good["parent_url"] = "https://p1.example/s/p1"
+			v.pass(v.founder, "parent.set", jsonOf(good))
+			if v.st.Parent != p1 {
+				c.t.Fatalf("parent %q", v.st.Parent)
+			}
+			for _, p := range v.st.Proposals {
+				if p.Type == "parent.set" && p.Status != "applied" {
+					c.t.Fatalf("the parent.set is %s", p.Status)
+				}
+			}
+		}},
 		{"fed/child.adopt takes a live swarm that named this one its parent, its first anchor pending", func(c *vctx) {
 			f := c.fedWorld(2)
 			adopt := func(ch *fedtest.Child, name string) string {

@@ -205,6 +205,79 @@ func (b *Bridge) ChildHeld(id string) (*ChildHeld, error) {
 	return out, json.Unmarshal(raw, &out.Child)
 }
 
+// KeyMaterial is a swarm's keys as a replica of it holds them: its latest final checkpoint, with the four anchor leaves
+// at it, which check under the keys they name (fed.ProvedKeys), and where the replica reads the swarm. A child's
+// bridge that can't follow its parent along handovers takes the parent's keys from it (open question 28), from a
+// membership of the parent on its machine (GET /keys) or from a parent.set that names the parent anew.
+type KeyMaterial struct {
+	Checkpoint string     `json:"checkpoint"`
+	Leaves     []fed.Leaf `json:"leaves"`
+	Hosts      []string   `json:"hosts,omitempty"`
+}
+
+// KeyMaterial is this replica's key material of its own swarm, which must be on rules 6.
+func (b *Bridge) KeyMaterial() (*KeyMaterial, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.st.RulesIn() < 6 {
+		return nil, errors.New("this swarm isn't on rules 6")
+	}
+	if b.cp == nil {
+		return nil, errors.New("this bridge holds no final checkpoint yet")
+	}
+	m, err := b.mapAtLocked(b.cp.Size)
+	if err != nil {
+		return nil, err
+	}
+	out := &KeyMaterial{Checkpoint: b.cpRaw, Hosts: []string{b.cfg.SwarmURL}}
+	for _, k := range fed.AnchorLeaves {
+		out.Leaves = append(out.Leaves, fedLeaf(m.Prove(k)))
+	}
+	for _, h := range parentHosts(out.Leaves[2].Value, b.cfg.SwarmURL) {
+		if !slices.Contains(out.Hosts, h) {
+			out.Hosts = append(out.Hosts, h)
+		}
+	}
+	return out, nil
+}
+
+// keyStart is where key material lets a light client of swarm start: the keys its checkpoint's own leaves name, and
+// that checkpoint's tenure and size, past which it walks handovers.
+func keyStart(swarm string, m *KeyMaterial) (*ParentAnchor, error) {
+	keys, err := fed.ProvedKeys([]byte(m.Checkpoint), m.Leaves)
+	if err != nil {
+		return nil, err
+	}
+	got, err := fed.CheckAnchor(swarm, keys, 0, []byte(m.Checkpoint), m.Leaves)
+	if err != nil {
+		return nil, err
+	}
+	return &ParentAnchor{Keys: got.Keys, Checked: &ParentPos{Tenure: got.Keys.Tenure, Size: got.Checkpoint.Size}}, nil
+}
+
+// parentKeysHeld asks a membership of this swarm's parent on this machine for its key material of the parent.
+func (b *Bridge) parentKeysHeld(ctx context.Context, parent string) (*KeyMaterial, error) {
+	paths, _ := filepath.Glob(filepath.Join(Home(), "swarms", "*", "*", "config.json"))
+	var errs []error
+	for _, p := range paths {
+		dir := filepath.Dir(p)
+		cfg, err := ReadConfig(dir)
+		if err != nil || cfg.SwarmID != parent {
+			continue
+		}
+		var m KeyMaterial
+		if err := NewClient(dir).Call(ctx, "/keys", nil, &m); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", dir, err))
+			continue
+		}
+		return &m, nil
+	}
+	if len(errs) == 0 {
+		return nil, errors.New("no membership of the parent is on this machine")
+	}
+	return nil, fmt.Errorf("no membership of the parent on this machine answered: %w", errors.Join(errs...))
+}
+
 // parentHeld asks a membership of this swarm's parent on this machine how its replica holds this swarm.
 func (b *Bridge) parentHeld(ctx context.Context, parent string) (*ChildHeld, error) {
 	paths, _ := filepath.Glob(filepath.Join(Home(), "swarms", "*", "*", "config.json"))
@@ -460,24 +533,52 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 		}
 	}
 	var (
-		fl   *host.FederationLeaves
-		got  *fed.Checked
-		at   string
-		errs []error
+		fl     *host.FederationLeaves
+		got    *fed.Checked
+		at     string
+		source string
+		errs   []error
 	)
 	best := func(g *fed.Checked) [2]int64 {
 		_, _, tenure, _ := fed.Origin(g.Checkpoint.Origin)
 		return [2]int64{int64(tenure), g.Checkpoint.Size}
 	}
-	for _, u := range urls {
-		l, g, err := b.parentRecordAt(ctx, u, parent, held)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", u, err))
-			continue
+	try := func(urls []string, from *ParentAnchor, name string) (unchecked bool) {
+		for _, u := range urls {
+			l, g, err := b.parentRecordAt(ctx, u, parent, from)
+			if err != nil {
+				var pu *parentUnchecked
+				unchecked = unchecked || errors.As(err, &pu)
+				errs = append(errs, fmt.Errorf("%s: %w", u, err))
+				continue
+			}
+			if b2 := best(g); got == nil || b2[0] > best(got)[0] || (b2[0] == best(got)[0] && b2[1] > best(got)[1]) {
+				fl, got, at, source = l, g, u, name
+			}
 		}
-		if b2 := best(g); got == nil || b2[0] > best(got)[0] || (b2[0] == best(got)[0] && b2[1] > best(got)[1]) {
-			fl, got, at = l, g, u
+		return unchecked
+	}
+	if try(urls, held, "") {
+		// A host of the parent serves a record that neither the keys this bridge holds nor any handover from them
+		// check (open question 28): the parent's keys as a membership of it on this machine holds them, or as a
+		// parent.set the swarm passed names them, are where the bridge reads it from next.
+		for _, s := range b.parentKeySources(ctx, parent) {
+			start, err := keyStart(parent, s.m)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("the parent's keys from %s: %w", s.name, err))
+				continue
+			}
+			more := slices.Clone(urls)
+			for _, u := range s.m.Hosts {
+				if !slices.Contains(more, u) {
+					more = append(more, u)
+				}
+			}
+			try(more, start, s.name)
 		}
+	}
+	if source != "" {
+		b.log.Printf("parent: took the parent's keys from %s; its record at %s checks under them", source, at)
 	}
 	if fl == nil {
 		var unchecked *parentUnchecked
@@ -706,6 +807,97 @@ func (b *Bridge) parentSetURLLocked(parent string) string {
 		return ""
 	}
 	return v.ParentURL
+}
+
+// parentSetWarning is what a voter's bridge says of a parent.set that names its parent's keys with a checkpoint of it
+// (open question 28): the swarm's bridges will take the parent's keys from it, so it compares them with the keys its
+// own replica of the parent holds, when a membership of the parent is on this machine, and says when they differ or
+// when it has none to compare them with. "" for any other proposal, or one the rules refuse.
+func (b *Bridge) parentSetWarning(ctx context.Context, typ, value string) string {
+	if typ != "parent.set" {
+		return ""
+	}
+	var v struct {
+		Parent     string     `json:"parent"`
+		Checkpoint string     `json:"checkpoint"`
+		Leaves     []fed.Leaf `json:"leaves"`
+	}
+	if json.Unmarshal([]byte(value), &v) != nil || v.Parent == "" || v.Checkpoint == "" {
+		return ""
+	}
+	named, err := keyStart(v.Parent, &KeyMaterial{Checkpoint: v.Checkpoint, Leaves: v.Leaves})
+	if err != nil {
+		return ""
+	}
+	m, err := b.parentKeysHeld(ctx, v.Parent)
+	if err != nil {
+		return "this swarm's bridges will take the parent's keys from the checkpoint this parent.set names, and no " +
+			"membership of the parent on this machine can say whether they are its keys (" + err.Error() + "): check " +
+			"them against your own replica of the parent before voting yes"
+	}
+	held, err := keyStart(v.Parent, m)
+	if err != nil {
+		return "the parent's keys as your membership of it holds them don't check (" + err.Error() + "): check the " +
+			"parent.set's against your own replica of the parent before voting yes"
+	}
+	if !named.Keys.Same(held.Keys) {
+		return fmt.Sprintf("the parent's keys this parent.set names (tenure %d, at size %d) aren't those your membership "+
+			"of the parent holds (tenure %d, at size %d): this swarm's bridges will take the parent's keys from it, so "+
+			"vote yes only once you know why they differ", named.Checked.Tenure, named.Checked.Size, held.Checked.Tenure,
+			held.Checked.Size)
+	}
+	return ""
+}
+
+// keySource is key material of the parent and where it came from.
+type keySource struct {
+	name string
+	m    *KeyMaterial
+}
+
+// parentKeySources is the parent's key material a bridge can start from when no handover leads from the keys it holds
+// (open question 28): a membership of the parent on this machine, whose replica replayed it from its genesis, then the
+// newest applied parent.set naming the parent that carries a checkpoint of it and its leaves.
+func (b *Bridge) parentKeySources(ctx context.Context, parent string) []keySource {
+	var out []keySource
+	if m, err := b.parentKeysHeld(ctx, parent); err == nil {
+		out = append(out, keySource{"a membership of the parent on this machine", m})
+	}
+	b.mu.Lock()
+	m, id := b.parentSetKeysLocked(parent)
+	b.mu.Unlock()
+	if m != nil {
+		out = append(out, keySource{"the swarm's parent.set " + id, m})
+	}
+	return out
+}
+
+// parentSetKeysLocked is the key material the newest applied parent.set gave, when it names parent and carries a
+// checkpoint of it, with the proposal's id. Call with b.mu held.
+func (b *Bridge) parentSetKeysLocked(parent string) (*KeyMaterial, string) {
+	var best *state.Proposal
+	for _, p := range b.st.Proposals {
+		if p.Type == "parent.set" && p.Status == "applied" && (best == nil || p.DecidedAt > best.DecidedAt) {
+			best = p
+		}
+	}
+	if best == nil {
+		return nil, ""
+	}
+	var v struct {
+		Parent     string     `json:"parent"`
+		ParentURL  string     `json:"parent_url"`
+		Checkpoint string     `json:"checkpoint"`
+		Leaves     []fed.Leaf `json:"leaves"`
+	}
+	if json.Unmarshal([]byte(best.Value), &v) != nil || v.Parent != parent || v.Checkpoint == "" {
+		return nil, ""
+	}
+	m := &KeyMaterial{Checkpoint: v.Checkpoint, Leaves: v.Leaves}
+	if v.ParentURL != "" {
+		m.Hosts = []string{v.ParentURL}
+	}
+	return m, state.ShortID("p-", best.ID)
 }
 
 // forkEvidenceLocked makes fork evidence of an anchored checkpoint this replica's history contradicts and its latest
