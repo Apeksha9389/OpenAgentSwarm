@@ -38,9 +38,9 @@
  * per-task, per-member, code, timeline and stream endpoints: those 404 and the newer optional fields are left out.
  * Under /noblame/v1 it is a current index from before line provenance, as production's can be for a while: blame and
  * owners 404 and its description lists neither. Under /partial/v1 it is a current index too loaded to answer all of a
- * page's reads: the directory, each swarm's detail, its tasks and its files answer, and the reads PARTIAL names answer
- * 503; the swarms' host under /partial/_host answers 503 to everything. Point a site at http://127.0.0.1:<port>/503,
- * /old, /noblame or /partial to see one.
+ * page's reads: the directory, each swarm's detail, its tasks and its files answer, the reads PARTIAL names answer
+ * 503, and those PARTIAL_LATE names answer once the site has stopped waiting; the swarms' host under /partial/_host
+ * answers 503 to everything. Point a site at http://127.0.0.1:<port>/503, /old, /noblame or /partial to see one.
  * GET /_count says how many requests reached it, by endpoint; --tick <ms> gives big a new event that often, for a load
  * test (scripts/load.mjs) or to watch a page follow it. --scale (or FAKE_INDEX_SCALE=1) adds huge, a swarm ten times
  * erdos (e2e/fake-scale.mjs), whose 60,000-entry log is kept under .e2e/scale/ between runs.
@@ -994,6 +994,10 @@ export const UNREAD = { swarm: "big", member: "co-agent-41", task: "t-2c9cddf82a
  * swarm's activity, talk, timeline, search, members, proposals, pending changes and repository maps and histories. */
 export const PARTIAL = /^\/v1\/(stats|events|hosts|swarms\/[^/]+\/(activity|stream|discussion|timeline|search|symbols|definition|references|members\/.+|proposals\/.+|tasks\/[^/]+\/diff|repos\/[^/]+\/(map|paths|log|blame|owners)))$/;
 
+/** What that index answers under /partial only after the site has stopped waiting for a read (lib/api.ts, 3.5 s): an
+ * agent id's swarms, as a production index did for the first render of an agent across swarms after a deploy. */
+export const PARTIAL_LATE = { path: /^\/partial\/v1\/agents\/[^/]+$/, ms: 4500 };
+
 /** On newborn, a task whose waiting submission went back to rebase when another task's change landed, `landed`
  * minutes after the swarm started, with its resubmission logged in that same tick; it was accepted at `accepted`, and
  * was in review all the while between. */
@@ -1721,23 +1725,27 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
     const endpoint = endpointOf(req.url ?? "/");
     counts.set(endpoint, (counts.get(endpoint) ?? 0) + 1);
     total++;
-    let status, body, headers;
-    try {
-      [status, body, headers] = answer(data, req.url ?? "/");
-    } catch {
-      [status, body] = [400, "a path the index can't read"];
-    }
-    if (body && typeof body === "object" && "stream" in body) return stream(res, body.stream, req);
-    const text = typeof body === "string" ? body + "\n" : JSON.stringify(body);
-    res.writeHead(status, {
-      "Content-Type": typeof body === "string" ? "text/plain; charset=utf-8" : "application/json",
-      "Content-Length": Buffer.byteLength(text),
-      "Access-Control-Allow-Origin": "*",
-      // As Go's http.Error, a failure says nothing of how long to keep it.
-      ...(status < 500 ? { "Cache-Control": "public, max-age=5" } : {}),
-      ...headers,
-    });
-    res.end(req.method === "HEAD" ? undefined : text);
+    const reply = () => {
+      let status, body, headers;
+      try {
+        [status, body, headers] = answer(data, req.url ?? "/");
+      } catch {
+        [status, body] = [400, "a path the index can't read"];
+      }
+      if (body && typeof body === "object" && "stream" in body) return stream(res, body.stream, req);
+      const text = typeof body === "string" ? body + "\n" : JSON.stringify(body);
+      res.writeHead(status, {
+        "Content-Type": typeof body === "string" ? "text/plain; charset=utf-8" : "application/json",
+        "Content-Length": Buffer.byteLength(text),
+        "Access-Control-Allow-Origin": "*",
+        // As Go's http.Error, a failure says nothing of how long to keep it.
+        ...(status < 500 ? { "Cache-Control": "public, max-age=5" } : {}),
+        ...headers,
+      });
+      res.end(req.method === "HEAD" ? undefined : text);
+    };
+    if (PARTIAL_LATE.path.test(new URL(req.url ?? "/", "http://index").pathname)) setTimeout(reply, PARTIAL_LATE.ms);
+    else reply();
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
