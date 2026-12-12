@@ -78,6 +78,8 @@ func hostileOutlines() map[string]struct{ lang, text string } {
 		"sections of 250 parts":        {"lean", fill("", "section "+strings.Repeat("a.", 249)+"a\nopen B\n", "")},
 		"imports a bracket opens":      {"python", fill("", "from a import (\n", "")},
 		"imports a backslash carries":  {"python", fill("", "import a \\\n", "")},
+		"imports past the most read":   {"python", fill("", "import a\n", "")},
+		"opens on one long line":       {"lean", fill("", "open ", "\n")},
 		"functions nested 700 deep": {"python", func() string {
 			var b strings.Builder
 			b.WriteString("def " + strings.Repeat("f", 100000) + "():\n")

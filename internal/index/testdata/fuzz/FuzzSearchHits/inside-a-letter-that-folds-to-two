@@ -1,0 +1,4 @@
+go test fuzz v1
+byte('\x03')
+string("\u00dfx\u00df \u00e6ble \u0132ssel \u0153uvre")
+string("sx e j o")

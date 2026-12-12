@@ -580,6 +580,69 @@ an acknowledgement, a cosignature or a rename, and of the directories that hold 
 by a power-cut test. Exits and voted moves aren't driven by the harness; their crash fixes have the end-to-end tests
 named above.
 
+## Fuzzing the index
+
+The index (`internal/index`) reads what members write and what git says of what they wrote: search queries, Lean,
+Python and Markdown files for outlines, declarations and links, `git grep`, `git log`, `git diff --numstat` and
+`git blame --incremental` output naming paths members chose, and every `/v1` request's path and query. Go's native fuzz
+targets attack each, every one with an oracle beyond "no panic":
+
+| Target | Reads | Holds it to |
+| --- | --- | --- |
+| `FuzzParseQuery` | a search query, as both searches read one | at most 8 terms, each folded, valid, free of control characters and given once |
+| `FuzzFold`, `FuzzSearchHits` | a file and a query, ranked and shown as `/search` answers | every highlight lies on whole characters of the text shown and folds to text a term matches |
+| `FuzzOutline`, `FuzzCodeViews` | a Lean, Python or Markdown file; its outline, links, a definition and every declaration's references | declarations in order and named where the text names them; each use's columns hold its name; a name meaning 20 symbols at most; the same answer twice |
+| `FuzzOutlineAtScale`, `FuzzCodeViewsAtScale` | a fuzzed piece written again and again to 64 KiB | an outline in a quarter second, allocating at most 64 times the file and 1 MiB; the code views in a second, at most 256 times the file and 32 MiB (a time is the quickest of up to three runs, so other work on the machine slows none past it; allocations checked without the race detector, under which regexp allocates tens of times more) |
+| `FuzzGitOutputs`, `FuzzUnquote`, `FuzzParseIncremental` | git's output, written as git writes it from fuzzed paths, and anything else | every path comes back as it is, its lines, imports and credit its own |
+| `FuzzHolds` | a member's holdings of a file whose lines changes the fuzzer picks brought | each share within its whole, the shares and the lines no change brought making it, folders, languages and kinds adding up to the repository's row, each name a declaration of its file |
+| `FuzzPaths`, `FuzzSince` | a path the code views take; a stream's replay | the path's parts are clean and the answer idempotent; a gap exactly when a client missed more than it is sent |
+| `FuzzIndexHTTP` | every route, on an index following a swarm of a host in the same process, its path's parts and query fuzzed | a status its route documents, never 500, JSON when 200, within seconds |
+
+Each target starts from the tests' fixtures and a few files of the erdos repository (Apache-2.0,
+`internal/index/testdata/erdos`), and every input that found a fault is kept under `internal/index/testdata/fuzz`, which
+every `go test` replays.
+
+```sh
+go test -run '^$' -fuzz '^FuzzCodeViewsAtScale$' -fuzztime 5m ./internal/index   # one target
+bash scripts/go-fuzz.sh 150 ./internal/index                                       # each in turn, as the stress run does
+```
+
+CI fuzzes each target for five seconds in the builds leg; the nightly stress workflow for two and a half minutes,
+from what the runs before it kept.
+
+### What it found
+
+| Fault | Found by | Fix and test |
+| --- | --- | --- |
+| A match inside a letter that folds to two (s in ß, e in æ) highlighted the letter's bytes apart, and snippets and declaration names showed the wrong characters or past the line | `FuzzFold`, `FuzzSearchHits` on their seeds | the fold marks each such letter, and a match inside one takes it whole (`FuzzSearchHits/inside-a-letter-that-folds-to-two`) |
+| A long line's uses each counted their column from the line's start: one 512 KiB line took half a second | `FuzzCodeViewsAtScale` | a use counts on from the one before it (`TestCodeViewsReadLongLinesImportsAndOpensOnce`) |
+| A Python name read every import in force afresh at each use, joining the module's paths and splitting the import's name: 512 KiB of `import a` and `a.b` took 1.1 s and 650 MiB | `FuzzCodeViewsAtScale` | each module's files are read once per file, and the loop allocates nothing: 60 ms, 38 MiB |
+| 2,000 Python classes of one name were each listed at every use, then deduplicated into a map before 20 were kept: 512 KiB took 1.2 s and 2.6 GiB | `FuzzCodeViewsAtScale` | the lookups stop at the 20 an answer lists: 23 ms, 49 MiB |
+| A member read through `self` or `cls` listed every member of its name in the file, its class's or a base's, and named them all: 512 KiB of `class C:` and `def m(self): self.m` took 0.3 s and 400 MiB, one name meaning 2,500 symbols; read through a base, 0.6 s, 612 MiB and 25,000 | a review, then `FuzzCodeViewsAtScale` on an input one byte from its seed | the member lookup stops at 20 and names each once: 24 to 41 ms, 52 to 69 MiB (`FuzzCodeViewsAtScale/self-members-*`, `TestSelfMembersNameTwentyAtMost`) |
+| A Lean name under many opens listed every open and joined its namespaces afresh at each use: 124 MiB for 512 KiB | `FuzzCodeViewsAtScale` | the opens are walked in place and each one's namespaces read once: 64 MiB |
+| The outline read every import, open and import name past the 2,000 scopes it keeps: 36 MiB for 512 KiB of imports, 52 MiB for one line of opens | `FuzzOutlineAtScale` | it passes over what it wouldn't keep: 1.2 and 3.4 MiB (`TestOutlinesHoldUpOnHostileFiles`) |
+| git's records were split at newlines and \x01 that a path can hold: a file named with a newline lost its line count and imports to the name after it, a file named \x01 and a step's head gave every later file of its commit to that step on the map, a path starting with a newline kept its stale owners count, and blame read a renamed file's old name with bytes that aren't UTF-8 as U+FFFD | `FuzzGitOutputs`, `FuzzUnquote` | each output is read only where a path can't reach, and blame's names unquote as git quotes them (`TestGitOutputsKeepHostilePaths`, through real git) |
+| A Python class whose bases name it (`class A(A.A)`) sent a member's lookup round its bases until the goroutine's stack ran out, a fatal error that stopped the whole index on the code view of that two-line file (so on main before this work too) | `FuzzCodeViews`, after the fix above | the lookup carries its depth into its bases' names and reads a class for a name once at each depth, keeping what it found for a base named again (`FuzzCodeViews/a-class-whose-base-names-itself`, `TestBasesThatNameTheirClass`) |
+| A stream client whose Last-Event-ID was the largest int64 was told it had missed events | `FuzzSince` | the gap is computed without overflow (`FuzzSince/a-client-past-every-index`) |
+
+### Results (2026-12-11 and 2026-12-12)
+
+Each target ran clean on a 14-core Apple M4 Pro, three workers each. The code views and HTTP targets ran again on
+2026-12-12 with every fix in, the figures below (and before the last fixes, for as long again); the others' figures are
+from 2026-12-11, and no fix since touches what they read:
+
+| Target | Minutes | Inputs | Target | Minutes | Inputs |
+| --- | --- | --- | --- | --- | --- |
+| `FuzzCodeViewsAtScale` | 4 | 21,846 | `FuzzIndexHTTP` | 4 | 1,072,696 |
+| `FuzzOutlineAtScale` | 5 | 2,547,379 | `FuzzParseQuery` | 3 | 6,726,183 |
+| `FuzzCodeViews` | 5 | 3,053,778 | `FuzzFold` | 3 | 2,422,512 |
+| `FuzzOutline` | 4 | 4,313,968 | `FuzzHolds` | 3 | 2,415,586 |
+| `FuzzSearchHits` | 4 | 2,873,915 | `FuzzParseIncremental` | 2 | 72,079 |
+| `FuzzGitOutputs` | 4 | 1,569,516 | `FuzzUnquote`, `FuzzPaths`, `FuzzSince` | 2 each | 4.6 to 4.8 million each |
+
+The HTTP target found nothing past what the targets beneath it found: every route answered within its bounds and
+documents, over 4.2 million requests across its runs.
+
 ## Running the load and chaos driver
 
 `oas-load` joins `--members` scripted members to an open swarm. Each gets its own key, workspace and in-process

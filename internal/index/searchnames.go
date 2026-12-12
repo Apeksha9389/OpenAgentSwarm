@@ -243,12 +243,20 @@ func nameTerms(q string) []nameTerm {
 	return out
 }
 
-// orig is where byte i of a row's fold falls in its full name; f holds the fold of a row that isn't ASCII.
+// orig is where byte i of a row's fold falls in its full name, and end where a span of the fold ending there ends; f
+// holds the fold of a row that isn't ASCII.
 func (r *nameRow) orig(i int, f *folded) int {
 	if r.ascii {
 		return i
 	}
 	return f.at(i)
+}
+
+func (r *nameRow) end(j int, f *folded) int {
+	if r.ascii {
+		return j
+	}
+	return f.end(j)
 }
 
 // partStart reports whether byte i of a row's fold starts a part of its name.
@@ -663,7 +671,7 @@ func (m nameMatch) hit() SearchHit {
 	spans := slices.Clone(m.spans)
 	slices.SortFunc(spans, func(a, b [2]int) int { return cmp.Or(a[0]-b[0], a[1]-b[1]) })
 	for _, s := range spans {
-		i, j := r.orig(s[0], &f), r.orig(s[1], &f)
+		i, j := r.orig(s[0], &f), r.end(s[1], &f)
 		a, b := utf16Len(r.full[:i]), utf16Len(r.full[:min(j, len(r.full))])
 		if n := len(h.FullRanges); n > 0 && a <= h.FullRanges[n-1][1] {
 			h.FullRanges[n-1][1] = max(h.FullRanges[n-1][1], b)

@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("a\nb.lean\x00\nlead.lean\x00\x010000000000000000000000000000000000000001\x00q\"\xff.lean\x00plain.lean")

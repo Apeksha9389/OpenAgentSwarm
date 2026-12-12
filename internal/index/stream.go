@@ -79,7 +79,7 @@ func (x *Index) pump(ctx context.Context, t *tracked) {
 func since(events []Event, droppedTo, after int64, n int) ([]Event, bool) {
 	i := sort.Search(len(events), func(i int) bool { return events[i].Index > after })
 	out := events[i:]
-	gap := droppedTo > after+1
+	gap := after < droppedTo-1
 	if len(out) > n {
 		out, gap = out[len(out)-n:], true
 	}

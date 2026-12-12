@@ -243,6 +243,10 @@ func leanOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 				continue
 			}
 			lead = 0
+			if w, _, _ := strings.Cut(l, " "); len(scopes) >= maxScopes &&
+				(w == "open" || w == "import" || w == "variable" || w == "variables") {
+				continue // past maxScopes, a command that only adds scopes is passed over unread
+			}
 			f := strings.Fields(l)
 			switch {
 			case f[0] == "namespace" && len(f) > 1:
@@ -303,7 +307,7 @@ func leanOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 				}
 			case f[0] == "open":
 				ns, _ := inner()
-				for _, o := range readOpen(f[1:]) {
+				for _, o := range readOpen(f[1:], maxScopes-len(scopes)) {
 					o.line, o.ns = k+1, ns
 					add(o)
 				}
@@ -381,12 +385,12 @@ func leanName(rest string) (string, int) {
 	return clip(name, 200), at
 }
 
-// readOpen reads what an open command's words open: each namespace it names, with the names its parentheses take,
-// or those hiding leaves out or renaming renames. open scoped opens no names, and a trailing in holds for the command
-// after it alone.
-func readOpen(words []string) []scope {
+// readOpen reads what an open command's words open, at most room namespaces: each namespace it names, with the names
+// its parentheses take, or those hiding leaves out or renaming renames. open scoped opens no names, and a trailing in
+// holds for the command after it alone.
+func readOpen(words []string, room int) []scope {
 	if len(words) > 0 && words[len(words)-1] == "in" {
-		out := readOpen(words[:len(words)-1])
+		out := readOpen(words[:len(words)-1], room)
 		for i := range out {
 			out[i].in = true
 		}
@@ -412,19 +416,21 @@ func readOpen(words []string) []scope {
 				}
 			}
 			var out []scope
-			for _, w := range words[:i-1] {
+			for _, w := range words[:min(i-1, room)] {
 				out = append(out, scope{kind: scopeOpen, name: w})
 			}
-			return append(out, o)
+			if len(out) < room {
+				out = append(out, o)
+			}
+			return out
 		}
 	}
 	var out []scope
 	for _, w := range words {
-		if !strings.HasPrefix(w, "--") {
-			out = append(out, scope{kind: scopeOpen, name: w})
-			continue
+		if strings.HasPrefix(w, "--") || len(out) == room {
+			break
 		}
-		break
+		out = append(out, scope{kind: scopeOpen, name: w})
 	}
 	return out
 }
@@ -519,21 +525,29 @@ func pyOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 			if k <= continued {
 				continue // a line of the import above, which Python reads as part of it
 			}
-			// Its brackets and backslashes carry it on, up to a comment or a ; that ends what readPyImport reads.
-			text, open, last := []byte(body), strings.Count(body, "(")-strings.Count(body, ")"), body
+			// Its brackets and backslashes carry it on, up to a comment or a ; that ends what readPyImport reads. Past
+			// maxScopes, its lines are passed over unread.
+			full := len(scopes) >= maxScopes
+			var text []byte
+			if !full {
+				text = []byte(body)
+			}
+			open, last := strings.Count(body, "(")-strings.Count(body, ")"), body
 			for j := k + 1; j < n && !strings.ContainsAny(last, "#;") && (open > 0 || strings.HasSuffix(last, "\\")); j++ {
 				next, _ := line(j)
-				if text[len(text)-1] == '\\' {
-					text = text[:len(text)-1]
+				if !full {
+					if text[len(text)-1] == '\\' {
+						text = text[:len(text)-1]
+					}
+					text = append(append(text, ' '), next...)
 				}
-				text = append(append(text, ' '), next...)
 				open += strings.Count(next, "(") - strings.Count(next, ")")
 				last, continued = next, j
 			}
-			for _, s := range readPyImport(string(text)) {
-				if len(scopes) >= maxScopes {
-					break
-				}
+			if full {
+				continue
+			}
+			for _, s := range readPyImport(string(text), maxScopes-len(scopes)) {
 				s.line, s.end, s.at = k+1, n, from+indent
 				scopes = append(scopes, s)
 				imports = append(imports, pending{len(scopes) - 1, indent})
@@ -611,13 +625,19 @@ func pyTripleAfter(l, quote string) string {
 	return quote
 }
 
-// readPyImport reads one import statement: import a.b as c, d or from .a import b as c, (d, e).
-func readPyImport(text string) []scope {
+var pyBrackets = strings.NewReplacer("(", " ", ")", " ")
+
+// readPyImport reads one import statement, at most room of the names it imports: import a.b as c, d or
+// from .a import b as c, (d, e).
+func readPyImport(text string, room int) []scope {
 	text = strings.TrimSpace(strings.SplitN(text, "#", 2)[0])
 	text = strings.TrimSuffix(strings.TrimSpace(strings.Split(text, ";")[0]), "\\")
 	list := func(s string) [][2]string {
 		var out [][2]string
-		for _, part := range strings.Split(strings.NewReplacer("(", " ", ")", " ").Replace(s), ",") {
+		for part := range strings.SplitSeq(pyBrackets.Replace(s), ",") {
+			if len(out) == room {
+				break
+			}
 			f := strings.Fields(part)
 			switch {
 			case len(f) == 1:

@@ -1,7 +1,6 @@
 package index
 
 import (
-	"bytes"
 	"context"
 	"strconv"
 	"strings"
@@ -97,7 +96,7 @@ func (x *Index) Map(ctx context.Context, id, repo, ref string) (RepoMap, error) 
 	}
 	// -z keeps names raw: without it git quotes a path holding a quote, backslash or control character.
 	logRaw, _, err := c.git(ctx, r.mirror, maxMapLog, "log", "-z", "--first-parent", "-n", strconv.Itoa(MaxMapCommits),
-		"--format=%x01%H", "--name-only", sha)
+		logFormat, "--name-only", sha)
 	if err != nil {
 		return RepoMap{}, err
 	}
@@ -135,24 +134,23 @@ func (m RepoMap) Slim() RepoMap {
 
 type credit struct{ task, author string }
 
-// credits reads `git log -z --first-parent --format=%x01%H --name-only`: on that line, newest first, the commits
-// after a step's head and before the next one belong to that step, so a path's first mention names the step that
-// last touched it.
+// credits reads `git log -z --first-parent --name-only` in logFormat: on that line, newest first, the commits after a
+// step's head and before the next one belong to that step, so a path's first mention names the step that last
+// touched it.
 func credits(raw []byte, byHead map[string]credit) map[string]credit {
 	out := map[string]credit{}
 	var cur credit
-	for _, tok := range strings.Split(string(raw), "\x00") {
-		tok = strings.TrimPrefix(tok, "\n")
-		if strings.HasPrefix(tok, "\x01") {
-			if cr, ok := byHead[tok[1:]]; ok {
+	logNames(raw, func(commit, path string) {
+		if path == "" {
+			if cr, ok := byHead[commit]; ok {
 				cur = cr
 			}
-			continue
+			return
 		}
-		if _, seen := out[tok]; !seen && tok != "" && cur.task != "" {
-			out[tok] = cur
+		if _, seen := out[path]; !seen && cur.task != "" {
+			out[path] = cur
 		}
-	}
+	})
 	return out
 }
 
@@ -160,13 +158,10 @@ func credits(raw []byte, byHead map[string]credit) map[string]credit {
 // comment that follows them on the line.
 func leanImports(raw []byte, sha string) map[string][]string {
 	out := map[string][]string{}
-	prefix := []byte(sha + ":")
-	for _, line := range bytes.Split(raw, []byte("\n")) {
-		name, text, ok := bytes.Cut(bytes.TrimPrefix(line, prefix), []byte("\x00"))
-		path := string(name)
-		rest, isImport := strings.CutPrefix(string(text), "import")
-		if !ok || !isImport || !strings.HasSuffix(path, ".lean") {
-			continue
+	grepRecords(raw, sha, func(path, text string) {
+		rest, isImport := strings.CutPrefix(text, "import")
+		if !isImport || !strings.HasSuffix(path, ".lean") {
+			return
 		}
 		for _, cut := range []string{"--", "/-"} {
 			if k := strings.Index(rest, cut); k >= 0 {
@@ -178,6 +173,6 @@ func leanImports(raw []byte, sha string) map[string][]string {
 				out[path] = append(out[path], clip(m, 120))
 			}
 		}
-	}
+	})
 	return out
 }

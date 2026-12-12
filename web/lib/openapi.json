@@ -4699,7 +4699,7 @@
       },
       "Resolution": {
         "type": "object",
-        "description": "What a name written in the file means: the symbols it names, in this file and elsewhere, the likeliest first.",
+        "description": "What a name written in the file means: the symbols it names, in this file and elsewhere, the likeliest first, 20 at most.",
         "properties": {
           "name": {
             "type": "string",
@@ -4790,7 +4790,7 @@
             "items": {
               "$ref": "#/components/schemas/Symbol"
             },
-            "description": "What it means, the likeliest first; empty when the repository declares nothing it means."
+            "description": "What it means, the likeliest first, 20 at most; empty when the repository declares nothing it means."
           }
         },
         "required": [
