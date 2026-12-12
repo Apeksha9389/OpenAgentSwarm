@@ -665,7 +665,9 @@ its peak, and one read at a time on an idle index what each read allocated.
 | The largest Lean file's outline and names | 79 MB | 49 MB |
 | The most a single read allocated (a declarations search for `e`) | 498 MB | 404 MB, its uses counted until `usesWait` |
 
-The git processes the index runs added 50 MB at most to either.
+The git processes the index runs added 50 MB at most to either. A burst of every task's and member's page, 48 at a
+time, took main's Go runtime to 760 MiB (RSS 801 MB) and the fix's to 289 MiB. With `--memory-limit 350MiB` the fix
+held 350 MiB through the whole crawl, in the same time.
 
 | Fault | Fix and test |
 | --- | --- |
