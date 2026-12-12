@@ -374,7 +374,6 @@ func FuzzPaths(f *testing.F) {
 func FuzzSince(f *testing.F) {
 	f.Add(int64(10), int64(5), int64(3), 4, uint8(20))
 	f.Add(int64(0), int64(-1), int64(1<<62), 200, uint8(3))
-	f.Add(int64(9223372036854775807), int64(9223372036854775807), int64(9223372036854775807), 1, uint8(1))
 	f.Fuzz(func(t *testing.T, first, after, droppedTo int64, n int, count uint8) {
 		if n < 1 || n > 1000 || droppedTo < 0 || after < -1 || first < droppedTo || first > 1<<62 {
 			return
