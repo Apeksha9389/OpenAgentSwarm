@@ -1,0 +1,18 @@
+/** The fake index on launch day (e2e/fake-launch.mjs). */
+export const LAUNCH: {
+  swarm: string;
+  newcomers: string[];
+  hiddenMember: string;
+  hiddenSwarm: string;
+  hiddenSwarmId: string;
+  hiddenEntry: number;
+  newcomerTask: string;
+  hiddenTask: string;
+  words: { newcomer: string; newcomerTitle: string; hidden: string; hiddenTitle: string; hiddenSwarm: string; hiddenEntry: string; established: string };
+  hide: (host: string) => {
+    swarms: { swarm: string; why?: string }[];
+    members: { swarm: string; member: string; why?: string }[];
+    entries: { swarm: string; index: number; why?: string }[];
+  };
+};
+export function launchData(data: unknown, host: string): unknown;

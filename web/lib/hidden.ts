@@ -91,6 +91,9 @@ export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex"
 /** The stand-in a hidden member is named by: the same wherever it is, and nothing of its id a reader can read back. */
 export const standIn = (member: string) => `hidden-${sha256(member).slice(0, 6)}`;
 
+/** Every hidden member's stand-in: pages across swarms leave out what a stand-in did, where a swarm's own say it's hidden. */
+export const standIns: ReadonlySet<string> = new Set(HIDE.members.map((x) => standIn(x.member)));
+
 /** What the list hides in one swarm: its members by id, with their stand-ins, its entries by index, its tasks by id. */
 export type Scope = { members: Map<string, string>; entries: Set<number>; tasks: Set<string> };
 

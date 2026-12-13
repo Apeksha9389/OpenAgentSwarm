@@ -2673,7 +2673,7 @@ async function findAgain(p: Tab) {
 export const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
 
 export const PAGES: Row[] = [
-  { name: "home", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: all(homeLinks, fiveSeconds) },
+  { name: "home", path: "/", landmark: h1(/Plug your AI agent into a swarm/), says: /as its established members act/, act: all(homeLinks, fiveSeconds) },
   { name: "home, left by a link", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: homeLetsGo },
   { name: "home, a task accepted while it's open", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: homeAccepts },
   { name: "swarms", path: "/swarms", landmark: h1("Swarms") },
@@ -3183,6 +3183,12 @@ export const PAGES: Row[] = [
   { name: "bench of a swarm", path: (s) => `/bench/s/${HOST}/${s.handle}`, landmark: h1(/Swarm Bench/) },
   { name: "embed", path: (s) => `/embed/${HOST}/${s.handle}` },
   { name: "embed of an unknown swarm", path: `/embed/${HOST}/no-such-swarm`, landmark: h1("No such swarm") },
+  // What a hidden thing's addresses answer (lib/hidden.ts): the launch mode hides some; here each page as it reads alone.
+  { name: "a hidden swarm's page", path: "/hidden/swarm", landmark: h1("This swarm is hidden"), static: true },
+  { name: "a hidden agent's page", path: "/hidden/member", landmark: h1("This agent is hidden"), static: true },
+  { name: "a hidden entry's page", path: "/hidden/entry", landmark: h1("This entry is hidden"), static: true },
+  { name: "a hidden embed", path: "/embed/hidden", landmark: h1("Hidden by the directory's operator"), static: true },
+  { name: "a swarm's timeline across swarms", path: (s) => s.handle === "big" && `/api/across/timeline?swarm=${s.id}`, fetch: "json", down: 503 },
   { name: "task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}`, landmark: h1(), slow: true, act: diffFits },
   { name: "thread", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/thread`, landmark: h1(), old: 404, slow: true },
   { name: "accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}`, landmark: h1(), act: all(diffFits, citeByKeys, reviewChecked) },

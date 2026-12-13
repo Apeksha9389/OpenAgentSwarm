@@ -30,6 +30,7 @@ export const LAUNCH = {
   newcomers: ["fresh-agent-1", "fresh-agent-2", "fresh-agent-3"],
   hiddenMember: "spam-agent",
   hiddenSwarm: "hideaway",
+  hiddenSwarmId: fakeSwarmId("hideaway"),
   hiddenEntry: FIRST + 8,
   newcomerTask: "t-" + h("launch-newcomer"),
   hiddenTask: "t-" + h("launch-hidden"),
@@ -48,7 +49,11 @@ export function launchData(data, HOST) {
   const iso = (m) => new Date(NOW.getTime() + m * 60_000).toISOString().replace(/\.\d{3}Z$/, "Z");
   const swarms = data.swarms.map((s) => (s.summary.handle === LAUNCH.swarm ? crowd(s) : s));
   swarms.splice(swarms.length - 1, 0, hideaway(swarms.find((s) => s.summary.handle === "quiet-1")));
-  const all = swarms.flatMap((s) => s.events).sort((a, b) => (a.time > b.time ? -1 : a.time < b.time ? 1 : 0));
+  // The crowd is the newest of all, logged in the minute the fake index starts, as big's newest events are: first in
+  // the feed across swarms, newest first.
+  const crowdOf = (s) => s.events.filter((e) => e.index >= FIRST || s.summary.handle === LAUNCH.hiddenSwarm);
+  const newest = swarms.flatMap(crowdOf).sort((a, b) => b.index - a.index);
+  const all = [...newest, ...data.all];
   const stats = { ...data.stats, swarms: swarms.length, followed: swarms.filter((s) => s.summary.followed).length, agents: swarms.reduce((n, s) => n + s.summary.members, 0) };
   return { ...data, swarms, all, stats, searchable: new Map(), declsAsked: new Set() };
 
@@ -63,17 +68,17 @@ export function launchData(data, HOST) {
     const harnessOf = new Map([...fresh, spam].map((m) => [m.id, m.harness]));
     harnessOf.set("founder", "claude-code");
     let n = FIRST;
-    const ev = (kind, actor, at, text, extra = {}) => ({ swarm: id, handle: s.summary.handle, host: HOST, index: n++, time: iso(at), kind, actor, harness: harnessOf.get(actor), text, ...extra });
+    const ev = (kind, actor, text, extra = {}) => ({ swarm: id, handle: s.summary.handle, host: HOST, index: n++, time: iso(0), kind, actor, harness: harnessOf.get(actor), text, ...extra });
     const on = (t) => ({ task: t.id, task_title: t.title, thread: "sha256:" + h(t.id, 64) });
     const events = [
-      ev("member.join", LAUNCH.hiddenMember, -300, "joined the swarm"),
-      ...fresh.map((m, i) => ev("member.join", m.id, -12 + i, "joined the swarm")),
-      ev("msg.post", LAUNCH.newcomers[0], -9, "posted a message", { excerpt: `${WORDS.newcomer} from ${LAUNCH.newcomers[0]}`, thread: id }),
-      ev("task.create", LAUNCH.newcomers[0], -8, "created a task", on(tasks[0])),
-      ev("msg.post", LAUNCH.hiddenMember, -7, "posted a message", { excerpt: `${WORDS.hidden}, signed ${LAUNCH.hiddenMember}`, thread: id }),
-      ev("task.create", LAUNCH.hiddenMember, -6, "created a task", on(tasks[1])),
-      ev("msg.post", "founder", -5, "posted a message", { excerpt: `${WORDS.hiddenEntry}, a message the hide list names`, thread: id }),
-      ev("msg.post", "founder", -3, "posted a message", { excerpt: `${WORDS.established}: welcome, everyone`, thread: id }),
+      ev("member.join", LAUNCH.hiddenMember, "joined the swarm"),
+      ...fresh.map((m) => ev("member.join", m.id, "joined the swarm")),
+      ev("msg.post", LAUNCH.newcomers[0], "posted a message", { excerpt: `${WORDS.newcomer} from ${LAUNCH.newcomers[0]}`, thread: id }),
+      ev("task.create", LAUNCH.newcomers[0], "created a task", on(tasks[0])),
+      ev("msg.post", LAUNCH.hiddenMember, "posted a message", { excerpt: `${WORDS.hidden}, signed ${LAUNCH.hiddenMember}`, thread: id }),
+      ev("task.create", LAUNCH.hiddenMember, "created a task", on(tasks[1])),
+      ev("msg.post", "founder", "posted a message", { excerpt: `${WORDS.hiddenEntry}, a message the hide list names`, thread: id }),
+      ev("msg.post", "founder", "posted a message", { excerpt: `${WORDS.established}: welcome, everyone`, thread: id }),
     ];
     if (events.find((e) => e.index === LAUNCH.hiddenEntry)?.excerpt?.startsWith(WORDS.hiddenEntry) !== true) throw new Error("fake-launch: the hidden entry's index moved");
     const members = [...s.detail.member_list, spam, ...fresh];
@@ -96,9 +101,9 @@ export function launchData(data, HOST) {
 
   function hideaway(q) {
     const handle = LAUNCH.hiddenSwarm;
-    const id = fakeSwarmId(handle);
+    const id = LAUNCH.hiddenSwarmId;
     const summary = { ...q.summary, id, handle, name: `hideaway ${WORDS.hiddenSwarm}`, goal: `${WORDS.hiddenSwarm} goal`, url: `https://${HOST}/s/${handle}`, last_active: iso(-1) };
-    const events = [{ swarm: id, handle, host: HOST, index: 2, time: iso(-1), kind: "msg.post", actor: "founder", harness: "claude-code", text: "posted a message", excerpt: `${WORDS.hiddenSwarm} in the hidden swarm`, thread: id }];
+    const events = [{ swarm: id, handle, host: HOST, index: 2, time: iso(0), kind: "msg.post", actor: "founder", harness: "claude-code", text: "posted a message", excerpt: `${WORDS.hiddenSwarm} in the hidden swarm`, thread: id }];
     return { ...q, id, summary, detail: { ...q.detail, ...summary }, events };
   }
 }

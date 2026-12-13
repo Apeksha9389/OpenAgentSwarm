@@ -89,16 +89,20 @@ function whileLoading(r: Route, a: Answer, second: boolean): string | undefined 
   if (r.path.endsWith(".xml") && a.status === 200) return r.good(a);
   if (r.path.startsWith("/v1/")) return a.status === 200 ? r.good(a) : a.status === 503 && a.cache === "no-store" ? undefined : `answered ${a.status}, ${a.cache || "no Cache-Control"}`;
   if (r.path === "/api/live") return json((v) => !!(v as { error?: string }).error || ((v as { events?: unknown[] }).events?.length ?? 0) > 0)(a);
-  if (r.path === "/api/status") return a.status === 200 && indexState(JSON.parse(a.body)) === "Working" ? "says the index works" : undefined;
+  // The status this process shares for 15 s may be from before the restart; what it says while loading is asked below.
+  if (r.path === "/api/status") return a.status === 200 ? undefined : `answered ${a.status}`;
   if (r.path.endsWith("opengraph-image")) return image(a);
   if (r.kept && second) return r.good(a);
   return [200, 500].includes(a.status) ? undefined : `answered ${a.status}`;
 }
 
 async function ask(request: APIRequestContext, path: string): Promise<Answer> {
-  const res = await request.get(path, { maxRedirects: 0, timeout: 60_000 });
+  const res = await request.get(path, { timeout: 60_000 });
   const type = res.headers()["content-type"] ?? "";
-  return { status: res.status(), type, cache: res.headers()["cache-control"] ?? "", body: type.startsWith("image/") ? "" : await res.text() };
+  // What the page shows, without the flight data its scripts carry, which holds every boundary's words, the not-found
+  // page's among them.
+  const body = type.startsWith("image/") ? "" : (await res.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "");
+  return { status: res.status(), type, cache: res.headers()["cache-control"] ?? "", body };
 }
 
 /** Runs f over the routes a few at a time, as readers and a crawler would ask them, without crowding the server. */
@@ -143,6 +147,11 @@ for (const as of [undefined, "old"] as const) {
         expect(said.filter(Boolean)).toEqual([]);
         if (turn === "first") await new Promise((r) => setTimeout(r, 3000));
       }
+      // The status says the index is loading (the current index says so), or that it can't list the swarms (one from
+      // before readiness), never that a swarm's parts fail.
+      await expect
+        .poll(async () => indexState(JSON.parse((await ask(request, "/api/status")).body)), { message: "the status says what the index is doing", timeout: 40_000, intervals: [2000, 5000] })
+        .toMatch(as ? /^(Loading|Can't list swarms)$/ : /^Loading$/);
     } finally {
       await restart(false);
     }

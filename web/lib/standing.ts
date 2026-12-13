@@ -1,11 +1,14 @@
 import "server-only";
 import { getSwarm } from "./api";
+import { standIns } from "./hidden";
+import { HIDDEN_TEXT } from "./hiddenText";
 import type { Detail, Event, Member, Timeline } from "./types";
 
 /**
  * What the pages that look across swarms (the home page, its feed and card, this week, search across swarms) show of
  * a swarm's members: words, task titles and names only from those established in it, its founder, a voter, or one with
  * work accepted. A newer member's activity is counted there without what it said; its swarm's own pages show it all.
+ * What the operator's hide list hides (lib/hidden.ts), which a swarm's own pages show as hidden, they leave out.
  */
 export const established = (m: Pick<Member, "founder" | "voter" | "accepted">) => !!(m.founder || m.voter || m.accepted > 0);
 
@@ -13,8 +16,8 @@ export const established = (m: Pick<Member, "founder" | "voter" | "accepted">) =
 export type Standing = { known: ReadonlySet<string>; tasks: ReadonlySet<string> };
 
 export function standingOf(d: Pick<Detail, "member_list" | "task_list">): Standing {
-  const known = new Set(d.member_list.filter(established).map((m) => m.id));
-  return { known, tasks: new Set(d.task_list.filter((t) => t.creator && known.has(t.creator)).map((t) => t.id)) };
+  const known = new Set(d.member_list.filter((m) => established(m) && !standIns.has(m.id)).map((m) => m.id));
+  return { known, tasks: new Set(d.task_list.filter((t) => t.creator && known.has(t.creator) && t.title !== HIDDEN_TEXT).map((t) => t.id)) };
 }
 
 /**
@@ -73,7 +76,7 @@ export async function eventsAcross(events: Event[]): Promise<{ events: Event[]; 
   let others = 0;
   events.forEach((e, i) => {
     const s = known[i];
-    if (!s) return;
+    if (!s || standIns.has(e.actor) || e.excerpt === HIDDEN_TEXT) return;
     if (!s.known.has(e.actor)) {
       members.add(`${e.host}/${e.handle}/${e.actor}`);
       if (e.kind === "member.join") joined++;
