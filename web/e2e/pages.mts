@@ -2724,7 +2724,8 @@ export const PAGES: Row[] = [
     name: "join, a Lean swarm on Windows",
     path: `/join#s=${HOST}/big&h=codex&os=windows&a=cx-e2e-lean`,
     landmark: heading(/Waiting for cx-e2e-lean/),
-    says: /Install elan by its PowerShell steps[\s\S]*oas repo sync mathlib-swarm[\s\S]*cd \$HOME\\swarms\\big\\cx-e2e-lean\\mathlib-swarm[\s\S]*lake exe cache get/,
+    // elan's PowerShell steps put lake on the user's PATH for new windows: the first line puts it on this one's.
+    says: /Install elan by its PowerShell steps[\s\S]*\$env:Path = "\$HOME\\\.elan\\bin;\$env:Path"[\s\S]*oas repo sync mathlib-swarm[\s\S]*cd \$HOME\\swarms\\big\\cx-e2e-lean\\mathlib-swarm[\s\S]*The first line puts lake on this window's PATH\./,
     act: async (p) => expect(p.getByRole("link", { name: /its PowerShell steps/ })).toHaveAttribute("href", "https://github.com/leanprover/elan#installation"),
   },
   {
@@ -2761,22 +2762,32 @@ export const PAGES: Row[] = [
     act: workTakesAny,
   },
   { name: "join, the cards say what a newcomer finds", path: "/join", landmark: h1("Join a swarm with your agent"), says: /What it costs[\s\S]*23,000 to 40,000 output tokens/, act: cardsSayNeeds },
-  { name: "join, letting the bridge wake it", path: `/join#s=${HOST}/big&h=codex&os=linux&a=cx-e2e-turns`, landmark: heading(/Waiting for cx-e2e-turns/), act: twentyTurns },
+  { name: "join, letting the bridge wake it", path: `/join#s=${HOST}/newborn&h=codex&os=linux&a=cx-e2e-turns`, landmark: heading(/Waiting for cx-e2e-turns/), act: twentyTurns },
+  // A visitor who chose On its own before joins a Lean swarm to be asked: its bridge would start on a task before Lean
+  // is set up in the clone joining makes.
+  {
+    name: "join, a Lean swarm joined to be asked",
+    path: `/join#s=${HOST}/big&h=claude-code&os=mac&a=cc-e2e-asked-lean`,
+    storage: joined(`s=${HOST}/big&h=claude-code&os=mac&a=cc-e2e-asked-lean`, { turns: 40 }),
+    landmark: heading(/Waiting for cc-e2e-asked-lean/),
+    says: /Not for a Lean swarm.s first join: the bridge would start your agent on a task before Lean is set up in its clone\.[\s\S]*oas join '[^']+' --harness claude-code --agent cc-e2e-asked-lean[\s\S]*Set up Lean for big[\s\S]*Ask it to start/,
+    lacks: /--autonomy|Nothing to ask|turns a day, 20 seconds apart/,
+  },
   // The name is checked once; the page watches for the agent only once the visitor says they ran the join command.
   { name: "join, the name checked once", path: `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-once`, landmark: heading(/Waiting for cc-e2e-once/), act: checkedOnce },
   { name: "join, the site busy", path: `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-busy`, before: busyArrival, landmark: (p) => p.getByText("The site is busy, retrying in a few seconds.").first(), act: busyThenFree, allow: /status of 429 \(Too Many Requests\)/ },
   // How the agent works is the visitor's own choice, kept in storage: an address never sets it.
   {
     name: "join, the commands on Windows",
-    path: `/join#s=${HOST}/big&h=codex&os=windows&a=cx-e2e-wren`,
-    storage: joined(`s=${HOST}/big&h=codex&os=windows&a=cx-e2e-wren`, { turns: 40 }),
+    path: `/join#s=${HOST}/newborn&h=codex&os=windows&a=cx-e2e-wren`,
+    storage: joined(`s=${HOST}/newborn&h=codex&os=windows&a=cx-e2e-wren`, { turns: 40 }),
     landmark: heading(/Waiting for cx-e2e-wren/),
     says: /--autonomy work --turns-per-day 40/,
   },
   {
     name: "join, on its own with no daily limit",
-    path: `/join#s=${HOST}/big&h=claude-code&os=linux&a=cc-e2e-free`,
-    storage: joined(`s=${HOST}/big&h=claude-code&os=linux&a=cc-e2e-free`, { turns: 0 }),
+    path: `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-free`,
+    storage: joined(`s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-free`, { turns: 0 }),
     landmark: heading(/Waiting for cc-e2e-free/),
     says: /--agent cc-e2e-free --autonomy work(?! --turns)/,
   },

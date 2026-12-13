@@ -6,7 +6,7 @@ import { IntentLink } from "@/components/IntentLink";
 import type { LiveStatus } from "@/components/live/useSwarmStream";
 import { replaceAddress } from "@/lib/landing";
 import { ago, clip, harness as harnessOf, plural, shellLink } from "@/lib/format";
-import { agentProblem, knownStarters, suggestName, unlisted, wakes, type Harness, type JoinSwarm } from "@/lib/join";
+import { agentProblem, askedOnly, knownStarters, suggestName, unlisted, wakes, type Harness, type JoinSwarm } from "@/lib/join";
 import type { LiveEvent } from "@/lib/live";
 import {
   budget,
@@ -26,7 +26,7 @@ import {
 } from "@/lib/onboard";
 import { Check } from "./Check";
 import { HARNESS_TEXT } from "./harnesses";
-import { LEAN_NEEDS_SHORT } from "@/lib/leanSetup";
+import { leanNeeds } from "@/lib/leanSetup";
 import type { NameState } from "./JoinCommands";
 import s from "./JoinFlow.module.css";
 import { recounted, useStarterCounts } from "./useStarterCounts";
@@ -296,7 +296,7 @@ export function JoinFlow({ swarms: given = [], password = [], fixed: givenFixed,
               target={target}
               agent={flow.agent}
               harness={flow.harness}
-              turns={budget(flow.harness, flow.turns)}
+              turns={askedOnly(target.context) ? undefined : budget(flow.harness, flow.turns)}
               os={flow.os}
               status={status}
               arrival={arrival}
@@ -661,7 +661,7 @@ function SwarmPicker({
                 </span>
                 {x.context.lean && (
                   <span className={s.cardNeeds} data-needs="lean">
-                    {LEAN_NEEDS_SHORT}
+                    {leanNeeds(x.context)}
                   </span>
                 )}
                 {x.context.starters.length > 0 && (

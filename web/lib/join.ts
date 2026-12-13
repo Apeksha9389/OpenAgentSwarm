@@ -60,6 +60,16 @@ export function joinContext(s: Summary | Detail): JoinContext {
 /** A swarm known from a join link alone, which the directory doesn't list: the page names its host wherever it names it. */
 export const unlisted = (c: JoinContext) => !c.base;
 
+/**
+ * A Lean swarm the directory lists is joined to be asked, never to work on its own: its Lean setup runs by hand in the
+ * clone that joining makes, through the bridge joining starts, and a bridge in work autonomy would wake the agent onto a
+ * task first, in that clone, with no Lean to build it. A membership keeps the autonomy it joined with.
+ */
+export const askedOnly = (c: JoinContext) => !!c.lean && !unlisted(c);
+
+/** Why the page doesn't offer a Lean swarm's first join to work on its own. */
+export const ASKED_ONLY = "Not for a Lean swarm's first join: the bridge would start your agent on a task before Lean is set up in its clone.";
+
 /** A swarm's open starter tasks when the page has read them: a swarm known from a link alone hasn't been. */
 export const knownStarters = (c: JoinContext) => (unlisted(c) ? undefined : c.starterOpen);
 

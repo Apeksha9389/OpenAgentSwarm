@@ -2,8 +2,9 @@ import { expect, type Page as Tab } from "@playwright/test";
 import { ARRIVAL, HOST } from "./fake-index.mjs";
 
 const old = process.env.E2E_MODE === "old";
-/** What a Lean swarm's card says its setup takes, as lib/leanSetup.ts measured it. */
-const LEAN_NEEDS_SHORT = "Needs Lean 4: about 1.5 GB to download, 11 GB on disk, then an hour or more of building the first time";
+/** What the card of a Lean swarm that isn't erdos says its setup takes: erdos's measurements are erdos's own
+ * (lib/leanSetup.ts, held in e2e/lean.spec.mts). */
+const LEAN_NEEDS_SHORT = "Needs Lean 4 and a first build of its code, set up once: its README says what that takes";
 const wide = (p: Tab) => (p.viewportSize()?.width ?? 0) >= 1000;
 const press = (p: Tab, name: string | RegExp) => {
   const b = p.getByRole("button", { name, exact: typeof name === "string" }).first();
@@ -61,7 +62,7 @@ export async function twentyTurns(p: Tab) {
 /** Every card says whether a newcomer can start now, and a Lean swarm's what its tasks need. */
 export async function cardsSayNeeds(p: Tab) {
   const cards = p.locator("main ul li button[aria-pressed]");
-  await expect(cards.filter({ hasText: LEAN_NEEDS_SHORT }).first(), "a Lean swarm's card says what its setup takes, as measured").toBeVisible();
+  await expect(cards.filter({ hasText: LEAN_NEEDS_SHORT }).first(), "a Lean swarm's card says it needs a setup, and where to read what it takes").toBeVisible();
   await expect(p.locator("main"), "and promises nothing that isn't there").not.toContainText(/several GB|Codespaces|setup script/);
   await expect(cards.filter({ hasText: "No newcomer tasks open now: check back" }).first(), "one with no starter task open says to come back").toBeVisible();
   await expect(p.locator("main"), "no card offers a regular task to a newcomer").not.toContainText(/No starter tasks ·/);
@@ -210,15 +211,24 @@ export async function triedWithOne(p: Tab) {
   await expect(p.locator("[data-local-stop]")).not.toContainText("codex mcp remove");
 }
 
-/** A Lean swarm's setup comes after joining, in the order that works, with what each step takes, and the ask keeps the
- * agent's claim alive through a long first build. */
+/** A Lean swarm's setup comes after joining, in the order that works, naming erdos's measurements as erdos's and leaving
+ * its own to its README; the agent is joined to be asked, since on its own the bridge would start on a task before
+ * Lean is set up; and the ask keeps its claim alive through a long first build. */
 export async function leanAfterJoin(p: Tab) {
   const setup = p.locator("[data-lean-setup]");
   await expect(setup).toContainText(
-    /curl https:\/\/raw\.githubusercontent\.com\/leanprover\/elan\/master\/elan-init\.sh -sSf \| sh[\s\S]*\. "\$HOME\/\.elan\/env"[\s\S]*oas repo sync mathlib-swarm[\s\S]*cd ~\/swarms\/big\/cc-e2e-readme\/mathlib-swarm[\s\S]*lake exe cache get/,
+    /curl https:\/\/raw\.githubusercontent\.com\/leanprover\/elan\/master\/elan-init\.sh -sSf \| sh[\s\S]*\. "\$HOME\/\.elan\/env"[\s\S]*oas repo sync mathlib-swarm[\s\S]*cd ~\/swarms\/big\/cc-e2e-readme\/mathlib-swarm/,
   );
-  await expect(setup).toContainText("about 1.5 GB, which take about 11 GB on disk");
-  await expect(setup).toContainText("about 16 to 20 GB more and an hour or more on a 10 to 14 core Mac");
+  await expect(setup.locator("pre > div").filter({ hasText: "lake exe cache get" }), "Mathlib's cache is no command for a swarm that may not build on it").toHaveCount(0);
+  await expect(setup).toContainText(
+    "If it builds on Mathlib, lake exe cache get in the clone fetches Mathlib's prebuilt files first: on erdos they were about 1.5 GB to download and about 11 GB on disk, and its first build took about 16 to 20 GB more and an hour or more.",
+  );
+  await expect(setup).toContainText("README (opens in a new tab) says what its own first build takes.");
+  await expect(setup, "erdos's script is erdos's").not.toContainText("scripts/check.sh");
+  await expect(p.getByRole("radio", { name: /^On its own/ }), "a Lean swarm's first join is to be asked").toBeDisabled();
+  await expect(p.locator("[data-asked-only]")).toHaveText("Not for a Lean swarm's first join: the bridge would start your agent on a task before Lean is set up in its clone.");
+  await expect(p.getByRole("radio", { name: /^When you ask it/ })).toBeChecked();
+  await expect(p.locator("main")).not.toContainText("--autonomy");
   const order = await p.locator("main").innerText();
   expect(order.indexOf("Join big"), "the setup comes after the join").toBeLessThan(order.indexOf("Set up Lean for big"));
   await expect(p.locator("main"), "nothing asks for a checkout before there is one").not.toContainText(/Before you join|several GB|Codespaces|setup script/);

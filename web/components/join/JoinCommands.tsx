@@ -4,12 +4,12 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Cmd } from "@/components/Cmd";
 import { INSTALL, shellLink } from "@/lib/format";
-import { askFor, harnessFlag, INSTALL_WINDOWS, joinCommand, knownStarters, NO_STARTERS, toolsCommand, unlisted, wakes, type Harness, type JoinSwarm } from "@/lib/join";
+import { ASKED_ONLY, askedOnly, askFor, harnessFlag, INSTALL_WINDOWS, joinCommand, knownStarters, NO_STARTERS, toolsCommand, unlisted, wakes, type Harness, type JoinSwarm } from "@/lib/join";
 import { budget, DEFAULT_TURNS, MAX_TURNS, type Flow, type OS } from "@/lib/onboard";
 import { Check } from "./Check";
 import { Costs } from "./Costs";
 import { HARNESS_TEXT } from "./harnesses";
-import { LeanSetup, readmeHref } from "./Needs";
+import { LeanSetup, leanSteps, readmeHref } from "./Needs";
 import s from "./JoinCommands.module.css";
 
 // Each in a boundary of its own, so a chunk still on its way holds back only its own few lines.
@@ -50,13 +50,13 @@ export function Commands({
     was.current = collapsed;
   }, [collapsed]);
   const quoted = shellLink(target.link);
-  const turns = budget(h, flow.turns);
+  const lean = askedOnly(target.context);
+  const turns = lean ? undefined : budget(h, flow.turns);
   const valid = name.kind !== "invalid" && name.kind !== "taken";
   const agent = valid ? flow.agent : "<your agent's name>";
   const prompt = PROMPT[flow.os];
   const work = turns !== undefined;
   const windowsWorker = flow.os === "windows" && h === "claude-code" && work;
-  const lean = !!target.context.lean && !unlisted(target.context);
   if (collapsed && !show) {
     return (
       <button type="button" className={s.reveal} onClick={() => setShow(true)} aria-expanded="false">
@@ -77,11 +77,11 @@ export function Commands({
               <small>It acts in the swarm only in sessions you start.</small>
             </span>
           </label>
-          <label className={`${s.modeOpt}${work ? ` ${s.modeOn}` : ""}`}>
-            <input type="radio" name="join-mode" checked={work} onChange={() => onTurns(flow.turns ?? DEFAULT_TURNS)} />
+          <label className={`${s.modeOpt}${work ? ` ${s.modeOn}` : ""}${lean ? ` ${s.modeOff}` : ""}`}>
+            <input type="radio" name="join-mode" checked={work} disabled={lean} onChange={() => onTurns(flow.turns ?? DEFAULT_TURNS)} />
             <span>
               <b>On its own</b>
-              <small>The bridge wakes it headless whenever there is work, up to the daily limit you set.</small>
+              <small data-asked-only={lean ? "" : undefined}>{lean ? ASKED_ONLY : "The bridge wakes it headless whenever there is work, up to the daily limit you set."}</small>
             </span>
           </label>
           {work && (
@@ -139,8 +139,8 @@ export function Commands({
           </Line>
           <ToolsLine h={h} os={flow.os} prompt={prompt} turns={turns} agent={flow.agent} />
           {lean && (
-            <Line n="d" title={`Set up Lean for ${target.name}, once`} intro="After joining, in the same terminal: Lean's installer, your clone of the swarm's repository, and Mathlib's prebuilt files in it.">
-              <LeanSetup name={target.name} handle={target.context.handle} agent={agent} repo={target.context.repo} base={target.context.base} os={flow.os} note={s.note} className={s.lineBody} />
+            <Line n="d" title={`Set up Lean for ${target.name}, once`} intro={`After joining, in the same terminal: ${leanSteps(target.context)}.`}>
+              <LeanSetup name={target.name} host={target.context.host} handle={target.context.handle} agent={agent} repo={target.context.repo} base={target.context.base} os={flow.os} note={s.note} className={s.lineBody} />
             </Line>
           )}
           <Line n={lean ? "e" : "d"} title={work ? "Nothing to ask" : "Ask it to start"} intro={work ? undefined : h === "mcp" ? "Ask your agent:" : `Start a new ${HARNESS_TEXT[h].label} session (it loads the tools when it starts) and ask:`}>

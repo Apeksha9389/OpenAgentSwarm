@@ -608,11 +608,14 @@ charge, offline and back online, and, through a proxy of its own that changes `/
 a page left open (also one that took the old build's files away) and the kill switch's worker clearing everything. It
 is the one spec that lets the worker in; the others block it, so that every context doesn't install the offline shell.
 `e2e/cdn.spec.mts` holds the `/v1` pass-through to one address per read against the fake index, which logs what it's
-asked and gzips a path on request: every spelling of a read is redirected to its one address and the index is asked that
-one alone, with nothing of the visitor's; answers are kept by their read's class, a 503 nowhere; and what goes on is
-the index's answer byte for byte. `e2e/crawl.spec.mts` reads robots.txt as RFC 9309 does: the head's code views open,
-a repository at a commit, its files and commits' own pages closed, each of those noindex by header and tag as well,
-and the code sitemaps listing the head's pages only. `e2e/seo.spec.mts` fetches each page as Googlebot is served it (title, description, canonical address, robots, the
+asked and gzips a path on request: every spelling of a read, those Next rebuilds before a route sees them and values
+the index reads alike among them, is redirected to its one address and the index is asked that one alone, with nothing
+of the visitor's; answers are kept by their read's class, a 503 nowhere; and what goes on is the index's answer byte
+for byte. `e2e/crawl.spec.mts` reads robots.txt as RFC 9309 does, group by group: the head's code views open, a
+repository at a commit, its files and commits' own pages closed (a swarm or agent named `code` keeping its own pages),
+a file's life card closed but to link previews, each pinned page noindex by header and tag as well, and the code
+sitemaps listing the head's pages only. `e2e/lean.spec.mts` holds a Lean swarm's card to erdos's measurements on erdos
+alone. `e2e/seo.spec.mts` fetches each page as Googlebot is served it (title, description, canonical address, robots, the
 structured data its type carries) and opens a spread of every sitemap's addresses, each of which must answer 200 and
 name itself as its canonical address. It does so again on an index from before the per-task, code and timeline
 endpoints (desktop only), on one answering 503 and on none (for the server and the browser alike), where every page that reads the
