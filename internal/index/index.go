@@ -1230,7 +1230,7 @@ func (x *Index) Handler() http.Handler {
 		v, err := x.Diff(ctx, r.PathValue("id"), r.PathValue("repo"), q.Get("from"), q.Get("to"))
 		code(w, v, err, true)
 	})
-	return x.logged(x.gate(mux))
+	return x.logged(compressed(x.gate(mux)))
 }
 
 // health is what /v1/healthz and /v1/readyz answer.

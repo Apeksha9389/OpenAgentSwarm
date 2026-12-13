@@ -596,7 +596,7 @@ targets attack each, every one with an oracle beyond "no panic":
 | `FuzzGitOutputs`, `FuzzUnquote`, `FuzzParseIncremental` | git's output, written as git writes it from fuzzed paths, and anything else | every path comes back as it is, its lines, imports and credit its own |
 | `FuzzHolds` | a member's holdings of a file whose lines changes the fuzzer picks brought | each share within its whole, the shares and the lines no change brought making it, folders, languages and kinds adding up to the repository's row, each name a declaration of its file |
 | `FuzzPaths`, `FuzzSince` | a path the code views take; a stream's replay | the path's parts are clean and the answer idempotent; a gap exactly when a client missed more than it is sent |
-| `FuzzIndexHTTP` | every route, on an index following a swarm of a host in the same process, its path's parts and query fuzzed | a status its route documents, never 500, JSON when 200, within seconds |
+| `FuzzIndexHTTP` | every route, on an index following a swarm of a host in the same process, its path's parts, query and Accept-Encoding fuzzed | a status its route documents, never 500, JSON when 200, within seconds; gzipped only for a reader that takes gzip, its Content-Length the length sent, and every JSON answer saying Vary: Accept-Encoding |
 
 Each target starts from the tests' fixtures and a few files of the erdos repository (Apache-2.0,
 `internal/index/testdata/erdos`), and every input that found a fault is kept under `internal/index/testdata/fuzz`, which

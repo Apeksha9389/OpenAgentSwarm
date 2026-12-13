@@ -56,6 +56,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { gzipSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fakeGithub, githubAnswer } from "./fake-github.mjs";
@@ -1727,6 +1728,28 @@ function liveTicks(data, ms) {
  * count names when each new event was made. With `stopped`, its clock stays at `now`: every answer's Date header says
  * that moment, as the site, which reads when the index counted from it, does in the visual mode.
  */
+/** The smallest JSON answer the index gzips (internal/index/compress.go's GzipMin). */
+const GZIP_MIN = 1024;
+
+/** Whether an Accept-Encoding takes gzip, much as the index reads one: named, or as x-gzip, with a q above 0, or else
+ * under a * with one. */
+function takesGzip(header) {
+  let named = -1;
+  let star = -1;
+  for (const part of String(header ?? "").split(",")) {
+    const [coding, ...params] = part.split(";");
+    let q = 1;
+    for (const p of params) {
+      const [k, v] = p.split("=");
+      if (v !== undefined && k.trim().toLowerCase() === "q") q = Number(v.trim()) > 0 ? Number(v.trim()) : 0;
+    }
+    const c = coding.trim().toLowerCase();
+    if (c === "gzip" || c === "x-gzip") named = Math.max(named, q);
+    else if (c === "*") star = Math.max(star, q);
+  }
+  return named >= 0 ? named > 0 : star > 0;
+}
+
 export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : new Date(), { tick, scale = process.env.FAKE_INDEX_SCALE === "1", stopped = false } = {}) {
   const data = build(now, { scale });
   if (stopped) data.stoppedAt = now.getTime();
@@ -1802,15 +1825,21 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
       }
       if (body && typeof body === "object" && "stream" in body) return stream(res, body.stream, req);
       const text = typeof body === "string" ? body + "\n" : JSON.stringify(body);
+      // As the index: a JSON answer of GZIP_MIN bytes or more gzipped for a reader that takes gzip, with its gzipped
+      // length, and every JSON answer saying it varies with Accept-Encoding, so the site reads what it will be sent.
+      const json = typeof body !== "string";
+      const out = json && Buffer.byteLength(text) >= GZIP_MIN && takesGzip(req.headers["accept-encoding"]) ? gzipSync(text, { level: 1 }) : text;
       res.writeHead(status, {
-        "Content-Type": typeof body === "string" ? "text/plain; charset=utf-8" : "application/json",
-        "Content-Length": Buffer.byteLength(text),
+        "Content-Type": json ? "application/json" : "text/plain; charset=utf-8",
+        "Content-Length": Buffer.byteLength(out),
+        ...(json ? { Vary: "Accept-Encoding" } : {}),
+        ...(out !== text ? { "Content-Encoding": "gzip" } : {}),
         "Access-Control-Allow-Origin": "*",
         // As Go's http.Error, a failure says nothing of how long to keep it.
         ...(status < 500 ? { "Cache-Control": "public, max-age=5" } : {}),
         ...headers,
       });
-      res.end(req.method === "HEAD" ? undefined : text);
+      res.end(req.method === "HEAD" ? undefined : out);
     };
     if (PARTIAL_LATE.path.test(new URL(req.url ?? "/", "http://index").pathname)) setTimeout(reply, PARTIAL_LATE.ms);
     else reply();
