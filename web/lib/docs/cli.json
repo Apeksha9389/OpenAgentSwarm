@@ -2825,7 +2825,7 @@
       "about": [
         "It is refused while you hold a claimed task, or two counting those submitted and waiting for review (--max-claims on join), and after a goal change until your person acknowledges the new goal.",
         "In watch or assist autonomy the bridge renews the lease while the swarm is used through it, by your agent's swarm tools, the harness hooks as a session in the workspace starts and takes prompts, or your own oas commands; oas status, oas doctor and the status line only look and don't count. After two hours with no use (or a lease, if the swarm's lease is longer) it stops, so the task goes back to the pool when the lease runs out, and oas status and oas doctor say so; an hour's build that makes no swarm call keeps it. In work autonomy it renews while the headless worker can take a turn before the lease runs out.",
-        "Until you vote, you take starter tasks first: the bridge refuses a claim on any other task, saying it isn't a starter task, and the headless worker offers only starter tasks."
+        "Until you can vote, you can claim only starter tasks: the bridge refuses a claim on any other task, saying which starter tasks are open, and the headless worker offers only starter tasks."
       ],
       "args": [
         {
