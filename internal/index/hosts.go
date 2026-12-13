@@ -76,10 +76,10 @@ func (l HostList) Check() error {
 	return nil
 }
 
-// CheckListing checks the list as the public registry takes it: Check's form, and every host at an https address anyone
-// on the internet can reach. A name is judged as written, never resolved: an answer from DNS would make the check flaky
-// in CI and would say nothing about the next one. allowLoopback admits a loopback host, over http too, for a test on one
-// machine.
+// CheckListing checks the list as the public registry takes it: Check's form, and every host at an https address
+// anyone on the internet can reach. A name is judged as written, never resolved: an answer from DNS would make the
+// check flaky in CI and would say nothing about the next one. allowLoopback admits a loopback host, over http too, for
+// a test on one machine.
 func (l HostList) CheckListing(allowLoopback bool) error {
 	if err := l.Check(); err != nil {
 		return err
@@ -90,7 +90,8 @@ func (l HostList) CheckListing(allowLoopback bool) error {
 		if why == "" || loopback && allowLoopback {
 			continue
 		}
-		return fmt.Errorf("host %d: %q %s; a listed host must be reachable from the internet", i+1, h.URL, why)
+		return fmt.Errorf("host %d: %q %s; a listed host must be reachable from the internet", i+1, h.URL,
+			why)
 	}
 	return nil
 }
@@ -112,12 +113,13 @@ func unreachable(host string) (why string, loopback bool) {
 		case a.IsUnspecified():
 			return "is the unspecified address, which names no host", false
 		case a.IsPrivate():
-			return "is a private address (RFC 1918, or an IPv6 unique local address), which the internet doesn't route", false
+			return "is a private address (RFC 1918, or an IPv6 unique local address), which the internet doesn't " +
+				"route", false
 		case a.IsLinkLocalUnicast():
 			return "is a link-local address, which reaches only its own network segment", false
 		case sharedSpace.Contains(a):
-			return "is in the shared address space of carrier-grade NAT and VPNs (RFC 6598), which the internet doesn't " +
-				"route", false
+			return "is in the shared address space of carrier-grade NAT and VPNs (RFC 6598), which the internet " +
+				"doesn't route", false
 		}
 		return "", false
 	}

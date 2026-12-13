@@ -54,14 +54,16 @@ func TestLoadHostsRefusesUnknownFields(t *testing.T) {
 
 func TestHostListCheckListing(t *testing.T) {
 	host := func(url string) Host { return Host{URL: url, Name: "n", Operator: "o", Added: "2026-12-01"} }
-	ok := []Host{host("https://swarms.example.org"), host("https://swarms.example.org:8443"), host("https://203.0.113.7"),
-		host("https://[2001:db8::7]"), host("https://xn--80ak6aa92e.xn--p1ai"), host("https://local.example.org"),
-		host("https://localhost.example.org"), host("https://internal.example.org"), host("https://100.128.0.1")}
+	ok := []Host{host("https://swarms.example.org"), host("https://swarms.example.org:8443"),
+		host("https://203.0.113.7"), host("https://[2001:db8::7]"), host("https://xn--80ak6aa92e.xn--p1ai"),
+		host("https://local.example.org"), host("https://localhost.example.org"), host("https://internal.example.org"),
+		host("https://100.128.0.1")}
 	if err := (HostList{Hosts: ok}).CheckListing(false); err != nil {
 		t.Fatalf("a good list was refused: %v", err)
 	}
 	loopback := []string{"http://127.0.0.1:8080", "https://127.0.0.1", "https://127.8.9.10", "https://[::1]:8443",
-		"https://[::ffff:127.0.0.1]", "http://localhost:8080", "https://localhost", "https://LocalHost.", "https://swarms.localhost"}
+		"https://[::ffff:127.0.0.1]", "http://localhost:8080", "https://localhost", "https://LocalHost.",
+		"https://swarms.localhost"}
 	for _, u := range loopback {
 		err := (HostList{Hosts: []Host{ok[0], host(u)}}).CheckListing(false)
 		if err == nil || !strings.Contains(err.Error(), "only its own machine reaches") {
