@@ -378,8 +378,9 @@ func TestCommitteeCopyDropsFilesOnlyALeftLogNamed(t *testing.T) {
 		if st := o.copyStatus(i); st.Missing != 0 {
 			t.Fatalf("%s's copy still needs %d files", s.Info().Name, st.Missing)
 		}
-		if o.copyHolds(i, art) {
-			t.Fatalf("%s's copy holds the file the frozen log's host withheld", s.Info().Name)
+		if o.copyHolds(i, art) && !namedPast(o.fb, o.base, art.Digest) {
+			t.Fatalf("%s's copy holds the file the frozen log's host withheld, which no entry of the new tenure names",
+				s.Info().Name)
 		}
 	}
 	o.noFork()
@@ -495,4 +496,21 @@ func exitNoticeBase(t *testing.T, c *committeeRig, tenure int, target string) in
 		}
 	}
 	return 0
+}
+
+// namedPast says whether an entry of b's replica from index from on names the file with digest d: a submission its
+// author's bridge sent again after an exit cut it, with the file uploaded to the new host.
+func namedPast(b *bridge.Bridge, from int64, d string) bool {
+	for _, e := range b.Entries(from, 1<<20) {
+		var m proto.Message
+		if json.Unmarshal(e.Raw, &m) != nil {
+			continue
+		}
+		for _, f := range state.NamedFiles(m) {
+			if f == d {
+				return true
+			}
+		}
+	}
+	return false
 }

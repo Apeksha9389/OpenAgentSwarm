@@ -111,9 +111,13 @@ func TestChaosASubmissionRelayedDuringAHandoffReachesTheNextHost(t *testing.T) {
 	if st := fb.State(); st.Tenure != frozen+1 || st.HostKey != next.Key {
 		t.Fatalf("the members left %s: tenure %d", next.Name, st.Tenure)
 	}
-	if kept, _ := os.ReadDir(filepath.Join(alice.Dir, "uploads")); len(kept) != 0 {
-		t.Fatalf("alice's bridge still keeps %d uploaded files once the submission is logged", len(kept))
-	}
+	// Her bridge keeps its copy of the file while an exit could still cut the submission, and drops it once the next
+	// tenure's base passes it.
+	until("the next handoff past the submission", 60*time.Second, func() bool { return alice.State().Tenure > frozen+1 })
+	until("alice's bridge dropping its copy of the file", 30*time.Second, func() bool {
+		kept, _ := os.ReadDir(filepath.Join(alice.Dir, "uploads"))
+		return len(kept) == 0
+	})
 	t.Logf("%s took the swarm over after alice's submission reached the relay as entry %d; her bridge uploaded the "+
 		"file to it and sent the submission again", next.Name, *res.RelayEntry)
 }
