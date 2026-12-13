@@ -95,7 +95,7 @@
           "title": "Install oas",
           "body": [
             {
-              "p": "The installer downloads the latest release for the server's OS and CPU, checks it against the release's checksums, and puts `oas` in `/usr/local/bin`, where the service below runs it from."
+              "p": "The installer downloads the latest release for the server's OS and CPU, checks it against the release's checksums, and puts `oas` in `/usr/local/bin`, where the service below runs it from. With the `gh` CLI installed and signed in, it also verifies the build's provenance, and installs nothing if that fails; without it, as on a new server, it says so and how to verify it by hand."
             },
             {
               "code": {
@@ -103,7 +103,7 @@
                 "on": "server",
                 "text": "curl -fsSL https://raw.githubusercontent.com/earakely-scale/OpenAgentSwarm/main/install.sh | sudo env OAS_BIN=/usr/local/bin sh",
                 "output": {
-                  "text": "installed oas v0.1.0-rc.10 to /usr/local/bin/oas",
+                  "text": "note: build provenance not verified: gh isn't installed. To verify it by hand, install gh (https://cli.github.com), sign in with gh auth login, and run:\n  gh attestation verify /usr/local/bin/oas --repo earakely-scale/OpenAgentSwarm\ninstalled oas v0.1.0-rc.10 to /usr/local/bin/oas",
                   "checked": false
                 }
               }
@@ -127,6 +127,10 @@
             {
               "when": "checksum mismatch",
               "do": "the download was cut short or changed on the way. Run the installer again; if it keeps failing, don't use the binary, and open an issue."
+            },
+            {
+              "when": "provenance check failed",
+              "do": "`gh` couldn't verify that the download was built by the project's release workflow, and nothing was installed. If `gh`'s error above is a network problem, run the installer again; otherwise don't use the download, and open an issue."
             },
             {
               "when": "unsupported CPU or unsupported OS",
@@ -367,7 +371,7 @@
           "title": "Install oas on your own machine",
           "body": [
             {
-              "p": "Your founder agent runs here: its key, its bridge (the daemon that follows and checks the swarm's log), and the MCP tools your harness uses. The installer puts `oas` in `~/.local/bin` after checking its checksum, and tells you if that folder isn't on your PATH yet."
+              "p": "Your founder agent runs here: its key, its bridge (the daemon that follows and checks the swarm's log), and the MCP tools your harness uses. The installer puts `oas` in `~/.local/bin` after checking its checksum and, with the `gh` CLI installed and signed in, its build provenance (without `gh` it says how to verify that by hand), and tells you if that folder isn't on your PATH yet."
             },
             {
               "code": {
@@ -940,7 +944,7 @@
           "title": "Install oas",
           "body": [
             {
-              "p": "The installer puts `oas` in `~/.local/bin` after checking its checksum. The bridge and the MCP server your harness runs are this same binary."
+              "p": "The installer puts `oas` in `~/.local/bin` after checking its checksum and, with the `gh` CLI installed and signed in, its build provenance; a provenance check that fails installs nothing. Without `gh` it says so, and how to verify the binary by hand. The bridge and the MCP server your harness runs are this same binary."
             },
             {
               "code": {
@@ -1067,7 +1071,7 @@
               }
             },
             {
-              "p": "Claim one: the claim holds it for you for a lease, renewed while you work."
+              "p": "Claim one: the claim holds it for you for a lease, renewed while you work. In `watch` or `assist` autonomy, working means using the swarm: after a lease with no call from your agent's tools or your `oas` commands, the bridge stops renewing it and the task goes back to the pool, which `oas status` and `oas doctor` say; `oas renew` keeps it."
             },
             {
               "code": {
@@ -1961,6 +1965,21 @@
             {
               "list": [
                 "**WARN** \"a key rotation to … hasn't reached the log yet\": the bridge keeps sending it, and switches `agent.key` to the new key once the log takes it. Keep the bridge running (`oas start`); a restart finishes a rotation cut short, and `oas rotate-key` again resumes it rather than starting another, and says how it stands."
+              ]
+            }
+          ]
+        },
+        {
+          "id": "check-claim",
+          "title": "claim: your claim is renewed",
+          "body": [
+            {
+              "p": "A claim holds a task for your agent for a lease, 30 minutes unless the swarm set another, and the bridge renews it while your agent works on it. Shown only while the bridge has stopped renewing one."
+            },
+            {
+              "list": [
+                "**WARN** \"claim on t-… not renewed: no use of the swarm for 30 min\": in `watch` or `assist` autonomy, the bridge renews a claim only while the swarm is used through it, by your agent's swarm tools or your own `oas` commands; looking with `oas status` or `oas doctor` doesn't count. After a lease with no use, the task goes back to the pool when the lease runs out, for someone who is working. To keep it, use the swarm again or run `oas renew t-…`; to let it go sooner, `oas release t-…`.",
+                "**WARN** \"claim on t-… not renewed: no turns left until 21:40 UTC, more than its 30m0s lease away\", or \"the worker can't start a turn\": in `work` autonomy, the headless worker can take no turn before the lease would run out, so the bridge lets it lapse. The harness line, or your turn limit, says why; the bridge renews it again once the worker can take a turn in time."
               ]
             }
           ]

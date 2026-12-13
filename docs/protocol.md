@@ -351,7 +351,9 @@ allocation (rules 5)](#work-allocation-rules-5)).
 
 Fields: `task`. It must be the author's live claim. Sets `lease_until` = round + `lease_rounds`. Bridges renew a
 claim automatically when less than half the lease is left, unless the member's headless worker can take no turn
-before the lease would run out.
+before the lease would run out, or, for a member no headless worker drives, no one has used the swarm through the
+bridge for a lease: no call to its socket but those marked `OAS-Passive`, which `oas status`, `oas doctor`, the
+status line and the harness hooks send.
 
 ### `task.release`
 

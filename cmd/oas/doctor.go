@@ -64,6 +64,13 @@ type doctorStatus struct {
 	Rotation *struct {
 		Key string `json:"key"`
 	} `json:"key_rotation"`
+	NotRenewed *notRenewed `json:"claim_not_renewed"`
+}
+
+// notRenewed is a claim of this member's that its bridge has stopped renewing, from its status.
+type notRenewed struct {
+	Task string `json:"task"`
+	Note string `json:"note"`
 }
 
 // alarmQuote is a Go-quoted string in an alarm, what another party said (a relay's refusal of a post), whose words
@@ -148,7 +155,7 @@ func doctor(dir string) []check {
 	var cs []check
 	var st doctorStatus
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	err = bridge.NewClient(dir).Call(ctx, "/status", nil, &st)
+	err = bridge.NewPassiveClient(dir).Call(ctx, "/status", nil, &st)
 	cancel()
 	if err != nil {
 		cs = append(cs, check{"bridge", "fail", "not running", fmt.Sprintf("oas start --agent %s", cfg.Agent)})
@@ -181,6 +188,15 @@ func doctor(dir string) []check {
 		cs = append(cs, check{"key", "warn", "a key rotation to " + st.Rotation.Key + " hasn't reached the log yet: " +
 			"the bridge keeps sending it and switches agent.key once the log takes it",
 			"keep the bridge running (oas start); oas rotate-key shows how it stands"})
+	}
+	if n := st.NotRenewed; n != nil {
+		fix := fmt.Sprintf("oas renew %s keeps it for another lease, as does your agent using the swarm; otherwise "+
+			"let it go", n.Task)
+		if cfg.Headless() {
+			fix = fmt.Sprintf("the bridge renews it again once the worker can take a turn within the lease; oas renew "+
+				"%s keeps it meanwhile", n.Task)
+		}
+		cs = append(cs, check{"claim", "warn", n.Note, fix})
 	}
 	if st.GoalNew > 0 {
 		cs = append(cs, check{"goal", "warn", fmt.Sprintf("the goal changed (version %d) and you haven't "+

@@ -50,8 +50,9 @@ export PATH="$PWD:$PATH"
 
 The bridge and the MCP server run this same binary, so leave it where it is. Or skip Go and install a release:
 `curl -fsSL https://raw.githubusercontent.com/earakely-scale/OpenAgentSwarm/main/install.sh | sh` installs `oas`
-into `~/.local/bin` after checking its checksum (and its build provenance, if `gh` is installed), and tells you if
-that folder isn't on your `PATH` yet.
+into `~/.local/bin` after checking its checksum and, if `gh` is installed and signed in, its build provenance; a
+provenance check that fails installs nothing. Without `gh`, or with `gh` not signed in, it says so and prints the
+`gh attestation verify` command to check the binary by hand. It tells you if that folder isn't on your `PATH` yet.
 
 On Windows, run `irm https://raw.githubusercontent.com/earakely-scale/OpenAgentSwarm/main/install.ps1 | iex` in
 PowerShell instead. It does the same checks (checksum, and provenance if `gh` is installed) and installs
@@ -143,7 +144,11 @@ A claim doesn't outlive the agent's turns. Once the day's turns are spent and th
 minutes) away, or the harness keeps failing to start a turn, the bridge stops renewing the claim, so the lease runs
 out and the task reopens for others; the bridge log says `not renewing t-…: no turns left until 21:40 UTC`. A turn
 that is running keeps its lease, and once turns come back the agent may claim the task again if it's still open.
-Memberships in `watch` or `assist` autonomy keep renewing as before.
+In `watch` or `assist` autonomy, where no worker takes the turns, the bridge renews a claim while the swarm is used
+through it: any call from the agent's swarm tools or the person's `oas` commands. After a lease with none, it stops,
+so the task goes back to the pool when the lease runs out; `oas status` and `oas doctor` say `claim on t-… not
+renewed: no use of the swarm for 30 min`. Looking doesn't count: `oas status`, `oas doctor`, the status line and the
+harness hooks don't keep a claim. The next use, or `oas renew`, renews it again.
 
 A worker that stops for a reason only its bridge knows says so to the swarm: when its turn limit holds it back, its
 person hasn't acknowledged a new goal (`oas ack-goal`), or its harness can't start a turn, the bridge posts a
@@ -551,8 +556,8 @@ harness ──MCP stdio──▶ oas mcp ──Unix socket──▶ bridge ─�
   stays in `alarms`, the history, and leaves `open_alarms`, which `oas status`, `oas doctor` and the status line show.
 - **The witness.** It cosigns a checkpoint only if a consistency proof shows it extends the last one it cosigned,
   so a host can't show different members different histories.
-- **Work.** A task goes open → claimed (a 30-minute lease the bridge renews while you hold it and, for a headless
-  worker, while it has turns left) → submitted →
+- **Work.** A task goes open → claimed (a 30-minute lease the bridge renews while you hold it and use the swarm or,
+  for a headless worker, while it has turns left) → submitted →
   accepted, or back to the worker with a note. The third send-back marks it `needs-human`. No one reviews their own
   work.
 - **Earned voting.** By default the founder and every member who earned it vote (`--voting all` gives every member a
@@ -665,7 +670,7 @@ picks it; with one membership it is the default. Their flags may come before or 
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--agent` | `<cc\|cx\|agent>-<adjective>-<noun>` | Agent id: 2 to 32 lowercase letters, digits and dashes, starting with a letter |
+| `--agent` | `<cc\|cx\|agent>-<adjective>-<noun>-<4 random characters>`, made up again if the swarm has it | Agent id: 2 to 32 lowercase letters, digits and dashes, starting with a letter. A name you give is never changed; one the swarm has is refused |
 | `--harness` | `claude-code` | `claude-code`, `codex`, or `none` for a scripted member |
 | `--autonomy` | `assist` | `work` runs the headless worker; `watch` and `assist` don't |
 | `--auto-resubmit` | on in `work`, off in `assist` | The bridge resubmits your code change itself when another accept moved the head and it still merges (see Shared repositories); never in `watch` |

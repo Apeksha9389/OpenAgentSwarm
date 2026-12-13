@@ -184,7 +184,10 @@ before the next append, as `tlog.Log`, the relay's mailboxes and `entries.jsonl`
 ## Bridge socket API
 
 The bridge serves HTTP on `bridge.sock`. The CLI and the MCP server are its only clients. Errors come back as
-status 400 with `{"error": "…"}`. A bridge frozen on newer rules (`frozen.go`) answers every `POST` that sends,
+status 400 with `{"error": "…"}`. Every call counts as the agent or its person using the swarm, which keeps a claim
+renewed where no headless worker takes the turns (`renewSkip`), except one that only looks: `oas status`, `oas doctor`,
+the status line, the harness hooks and `Client.Alive` send `OAS-Passive` (`bridge.NewPassiveClient`); a new caller
+that polls or only reports does too. A bridge frozen on newer rules (`frozen.go`) answers every `POST` that sends,
 `/leave` aside, with the upgrade error before its handler reads the state; a new endpoint that sends nothing goes in
 `localPosts`.
 

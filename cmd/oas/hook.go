@@ -67,7 +67,7 @@ func sessionNotice(cwd string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if bridge.NewClient(dir).Call(ctx, "/status", nil, &st) != nil {
+	if bridge.NewPassiveClient(dir).Call(ctx, "/status", nil, &st) != nil {
 		return ""
 	}
 	alarms := st.History
@@ -106,7 +106,7 @@ func nudge(cwd string, now time.Time) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	client := bridge.NewClient(dir)
+	client := bridge.NewPassiveClient(dir)
 	if client.Call(ctx, "/status", nil, &st) != nil {
 		return ""
 	}
