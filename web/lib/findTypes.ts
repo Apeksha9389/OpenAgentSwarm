@@ -109,8 +109,8 @@ export type FindAnswer =
       swarms?: SwarmCount[];
       searched?: number;
       partial?: boolean;
-      /** Across swarms: hits of the swarms' pages left out as newer members' (lib/standing.ts), and their swarms. */
-      held?: { n: number; in: SwarmRef[] };
+      /** Across swarms: the swarms with hits left out as newer members' (lib/standing.ts). */
+      held?: SwarmRef[];
     }
   | { state: "old"; fallback: Found }
   | { state: "nodecls"; counts?: SearchCounts }

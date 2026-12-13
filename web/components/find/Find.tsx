@@ -708,11 +708,11 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
 }
 
 /** Where the hits a search across swarms leaves out, newer members' tasks or words, are found: their swarms' own search. */
-function Held({ held, q, kind }: { held: { in: SwarmRef[] }; q: string; kind: SearchKind }) {
+function Held({ held, q, kind }: { held: SwarmRef[]; q: string; kind: SearchKind }) {
   return (
     <span className={s.held}>
       Newer members&apos; matches show only in their own swarm&apos;s search:{" "}
-      {held.in.map((x, i) => (
+      {held.map((x, i) => (
         <span key={`${x.host}/${x.handle}`}>
           {i > 0 && ", "}
           <IntentLink href={searchHref(x, q, kind)}>

@@ -94,7 +94,7 @@ test("pages across swarms show established members' words and count newer member
   const across = await request.get(`/api/find?q=${enc("NWX7Q")}&kind=talk`);
   const found = await across.text();
   expect(holds(found, NEWCOMER), "search across swarms finds no newcomer's words").toEqual([]);
-  expect((JSON.parse(found) as { held?: { in: { handle: string }[] } }).held?.in.map((x) => x.handle), "search across swarms says whose swarm holds them").toEqual(["newborn"]);
+  expect((JSON.parse(found) as { held?: { handle: string }[] }).held?.map((x) => x.handle), "search across swarms says whose swarm holds them").toEqual(["newborn"]);
   const inside = await request.get(`/api/find?in=${enc(`${HOST}/newborn`)}&q=${enc("NWX7Q")}&kind=talk`);
   expect(await inside.text(), "a swarm's own search finds its newcomers' words").toContain("NWX7Q");
   const palette = await request.get(`/api/search?q=${enc("NTX7Q")}`);

@@ -164,8 +164,8 @@ export async function findEverywhere(f: FindQuery): Promise<FindAnswer> {
     .flatMap(({ s, r }) => r.data.hits.filter((h) => shown(h, standings.get(s.id))).map((h) => ({ ...h, swarm: { host: s.host, handle: s.handle, name: s.name } })))
     .sort((a, b) => b.score - a.score)
     .slice(0, ACROSS);
-  // What the swarms' pages held that isn't shown here, and where, so the page says where to find it.
-  const held = ok.map(({ s, r }) => ({ s, n: r.data.hits.filter((h) => !shown(h, standings.get(s.id))).length })).filter((x) => x.n > 0);
+  // The swarms whose pages held hits not shown here, so the page says where to find them.
+  const held = ok.filter(({ s, r }) => r.data.hits.some((h) => !shown(h, standings.get(s.id)))).map(({ s }) => ({ host: s.host, handle: s.handle, name: s.name }));
   await colour(hits);
   const sum = (k: SearchKind) => ok.reduce((n, { r }) => n + (countOf(r.data.counts, k) ?? 0), 0);
   const langs: Record<string, number> = {};
@@ -207,7 +207,7 @@ export async function findEverywhere(f: FindQuery): Promise<FindAnswer> {
     swarms,
     searched: ok.length,
     partial: late || reads.some(({ r }) => !r),
-    ...(held.length ? { held: { n: held.reduce((a, x) => a + x.n, 0), in: held.map(({ s }) => ({ host: s.host, handle: s.handle, name: s.name })) } } : {}),
+    ...(held.length ? { held } : {}),
   };
 }
 
