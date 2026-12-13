@@ -3,7 +3,8 @@
 import { agentProblem, type Harness } from "./join";
 import { HARNESS_IDS, OS_IDS, type OS } from "./onboard";
 
-export type Where = "new" | "mine";
+/** A new host on the visitor's server, a host they run, or one on this machine only, to try it. */
+export type Where = "new" | "mine" | "local";
 /** How long a proposal stays open: from its minimum to its maximum, in drand rounds of 3 s. */
 export type Window = "fast" | "default" | "slow";
 
@@ -48,6 +49,12 @@ export type Start = {
 };
 
 export const STEPS = 7;
+/** A swarm tried on this machine has no listing to get or watch for: its last step says how to take it to a real host. */
+export const LOCAL_STEPS = 6;
+export const stepsOf = (s: Pick<Start, "where">) => (s.where === "local" ? LOCAL_STEPS : STEPS);
+
+/** Where a host tried on this machine listens, as the README's quickstart runs one: reachable from this machine only. */
+export const LOCAL_URL = "http://127.0.0.1:8080";
 
 export const DEFAULTS: Start = {
   name: "",
@@ -165,6 +172,7 @@ export function hostURL(raw: string): HostURL | undefined {
 }
 
 export function urlProblem(raw: string, where: Where): string | undefined {
+  if (where === "local") return undefined;
   if (!raw.trim()) return where === "new" ? "Give the address members will reach your host at." : "Give your host's address, as its --url says.";
   const u = hostURL(raw);
   if (!u) return "That isn't a host's address. One looks like https://swarms.example.org, with no path after it.";
@@ -218,12 +226,12 @@ export function taskProblem(s: Pick<Start, "title" | "criteria">): string | unde
 export const operatorProblem = (v: string) => (v.trim() ? undefined : "Say who answers for the host and how to reach them.");
 export const labelProblem = (v: string) => (v.trim() ? undefined : "Give the host a name for the registry.");
 
-/** What stops each of the first three steps from being done. */
+/** What stops each of the first three steps from being done. A swarm on this machine names no witness, standby or relay. */
 export function stepProblems(s: Start): { 1?: string; 2?: string; 3?: string } {
   return {
     1: nameProblem(s.name) ?? goalProblem(s.goal) ?? tagsProblem(s.tags),
     2: tokenProblem(s.license, "license") ?? tokenProblem(s.terms, "terms"),
-    3: urlProblem(s.url, s.where) ?? witnessProblem(s.witnesses) ?? servicesProblem(s.standby, "standby") ?? servicesProblem(s.relay, "relay"),
+    3: s.where === "local" ? undefined : (urlProblem(s.url, s.where) ?? witnessProblem(s.witnesses) ?? servicesProblem(s.standby, "standby") ?? servicesProblem(s.relay, "relay")),
   };
 }
 
@@ -233,8 +241,14 @@ export function reachable(s: Start): number {
   if (p[1]) return 1;
   if (p[2]) return 2;
   if (p[3]) return 3;
-  return STEPS;
+  return stepsOf(s);
 }
+
+/** The host the commands name: the one the visitor typed, or this machine's when they only try it. */
+export const hostOf = (s: Pick<Start, "url" | "where">) => hostURL(s.where === "local" ? LOCAL_URL : s.url);
+
+/** The example a try on this machine starts from when the draft has no name or goal yet. */
+export const TRY_EXAMPLE = { name: "otter-facts", goal: "Collect sourced facts about otters: each one sentence with the URL of a source that supports it.", tags: "nature,facts" };
 
 // The address holds what a swarm's card shows and its rules: what anyone may suggest, since the visitor sees it all
 // in the preview and the summaries. Where it runs, who founds it and the rest stay in the visitor's own storage, so an
@@ -262,7 +276,7 @@ const pick = <T extends string>(v: string | null, list: readonly T[]) => (v !== 
 /** A state's public part from an address's hash, checked as typed input is; undefined when it names none. */
 export function readStartHash(hash: string): Partial<Start> | undefined {
   const q = new URLSearchParams(hash.replace(/^#/, ""));
-  if (![...Object.values(KEY), "s"].some((k) => q.has(k))) return undefined;
+  if (![...Object.values(KEY), "s", "try"].some((k) => q.has(k))) return undefined;
   const out: Partial<Start> = {};
   const text = (k: string, lines = false, max = LIMITS.field) => {
     const v = q.get(k);
@@ -291,6 +305,7 @@ export function readStartHash(hash: string): Partial<Start> | undefined {
   if (terms !== undefined) out.terms = terms;
   const step = Number(q.get("s"));
   if (Number.isInteger(step) && step >= 1 && step <= STEPS) out.step = step;
+  if (q.has("try")) out.where = "local";
   return out;
 }
 
@@ -320,7 +335,7 @@ export function readStored(raw: string | null): Partial<Start> | undefined {
   set("window", pick(typeof r.window === "string" ? r.window : null, ["fast", "default", "slow"] as const));
   set("license", str("license", false, 64));
   set("terms", str("terms", false, 64));
-  set("where", pick(typeof r.where === "string" ? r.where : null, ["new", "mine"] as const));
+  set("where", pick(typeof r.where === "string" ? r.where : null, ["new", "mine", "local"] as const));
   set("url", str("url"));
   if (typeof r.others === "boolean") out.others = r.others;
   set("witnesses", str("witnesses", false, 2000));
@@ -346,6 +361,7 @@ export function readStored(raw: string | null): Partial<Start> | undefined {
  * every public field (leaving one out means its default) and opens at most the rules, unless the stored draft is of
  * the same swarm. A draft of another swarm keeps the visitor's host and identity, not its starter task or listing notes.
  * A draft keeps how far it got while an earlier step is wrong: the flow opens no step past the first one that is.
+ * An address with `try` asks only to try it on this machine, which points no command anywhere else: see tryLocal.
  */
 export function restore(stored: Partial<Start> | undefined, address: Partial<Start> | undefined, base: Start): Start {
   let out: Start = { ...base, ...stored };
@@ -355,7 +371,13 @@ export function restore(stored: Partial<Start> | undefined, address: Partial<Sta
     if (!same) out = { ...out, title: "", body: "", criteria: "", notes: "", step: Math.min(address.step ?? 1, ADDRESS_STEPS) };
     else if (address.step) out.step = address.step;
   }
-  return out;
+  return address?.where === "local" ? tryLocal(out) : out;
+}
+
+/** A draft tried on this machine: an empty one starts from the example, and it opens where it runs, at the latest. */
+export function tryLocal(s: Start): Start {
+  const fresh = !s.name && !s.goal;
+  return { ...s, ...(fresh ? TRY_EXAMPLE : {}), where: "local", step: Math.max(s.step, 3) };
 }
 
 /** A new draft for another swarm, keeping where the visitor's swarms run and who founds them. */
@@ -391,9 +413,10 @@ export function renamed(s: Start, name: string): Partial<Start> {
   return drafted ? { name, ...starterDraft({ name, goal: s.goal }) } : { name };
 }
 
-/** The host and name a watch asks the directory about, as `checked` holds them; empty while either isn't one. */
-export const pairOf = (s: Pick<Start, "url" | "name">) => {
-  const u = hostURL(s.url);
+/** The host and name a watch asks the directory about, as `checked` holds them; empty while either isn't one, and for a
+ * swarm on this machine, which no directory lists. */
+export const pairOf = (s: Pick<Start, "url" | "name" | "where">) => {
+  const u = s.where === "local" ? undefined : hostURL(s.url);
   return u && !nameProblem(s.name) ? `${u.host.toLowerCase()}/${s.name}` : "";
 };
 

@@ -1,8 +1,8 @@
 /** The commands the guided start shows, built from what the visitor chose and quoted for the shell that runs them. */
 
 import { INSTALL, REPO } from "./format";
-import { harnessFlag, INSTALL_WINDOWS } from "./join";
-import { listOf, tagList, WINDOWS, type HostURL, type Start } from "./start";
+import { AGENT_PREFIX, harnessFlag, INSTALL_WINDOWS, toolsCommand, type Harness } from "./join";
+import { listOf, LOCAL_URL, tagList, WINDOWS, type HostURL, type Start } from "./start";
 
 export type Shell = "sh" | "ps";
 
@@ -251,3 +251,36 @@ export function checkEntryBlock(entry: Record<string, string>): Block {
 }
 
 export const EDIT_HOSTS = `${REPO}/edit/main/registry/hosts.json`;
+
+/** A host on this machine only, as the README's quickstart starts one: its log in ./oas-host, reached at LOCAL_URL. */
+export const localHostBlock = (shell: Shell): Block => ({ shell, items: [{ cmd: [`oas host --dir ./oas-host --url ${LOCAL_URL} --listen ${LOCAL_URL.replace(/^http:\/\//, "")}`] }] });
+
+/** A swarm on this machine names no witness, standby or relay: nothing elsewhere can reach its host. */
+export const localCreateBlock = (s: Start, shell: Shell): Block => createBlock({ ...s, witnesses: "", standby: "", relay: "" }, { url: LOCAL_URL, host: LOCAL_URL.slice(7), https: false }, shell);
+
+/** The second agent a try on this machine joins with, in the other harness oas wires up itself. */
+export function secondAgent(s: Pick<Start, "agent" | "harness">): { harness: Harness; agent: string } {
+  const harness: Harness = s.harness === "codex" ? "claude-code" : "codex";
+  const agent = `${AGENT_PREFIX[harness]}-newcomer`;
+  return { harness, agent: agent === s.agent ? `${agent}-2` : agent };
+}
+
+/**
+ * The share link `oas create` printed for a swarm on this machine, found in what the visitor pasted: the link alone,
+ * quoted or not, or the whole Share line. Only the form oas makes for this host and name, so it is safe in a command.
+ */
+export function localLink(pasted: string, name: string): string | undefined {
+  const m = new RegExp(`${LOCAL_URL.replace(/[.:/]/g, "\\$&")}/s/${name.replace(/-/g, "\\-")}#oas1[a-z2-7]{52}`).exec(pasted);
+  return m && new RegExp(`(^|[\\s'"])${m[0].replace(/[.:/#\\-]/g, "\\$&")}($|[\\s'"])`).test(pasted) ? m[0] : undefined;
+}
+
+export const secondJoinBlock = (link: string, second: { harness: Harness; agent: string }, shell: Shell): Block => ({
+  shell,
+  items: [{ cmd: [`oas join ${arg(link, shell)} --harness ${second.harness} --agent ${second.agent}`] }],
+});
+
+/** Each agent's harness given the swarm's tools, for the harnesses oas wires up itself. */
+export function localToolsBlock(s: Pick<Start, "agent" | "harness">, second: { harness: Harness; agent: string }, shell: Shell): Block {
+  const mine = toolsCommand(s.harness);
+  return { shell, items: [...(mine ? [{ cmd: [`${mine.replace(/ --apply$/, "")} --agent ${s.agent} --apply`] }] : []), { cmd: [`oas harness ${second.harness} --agent ${second.agent} --apply`] }] };
+}

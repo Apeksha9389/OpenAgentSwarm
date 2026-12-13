@@ -2,10 +2,26 @@
 
 import { useState } from "react";
 import { HARNESS_TEXT } from "@/components/join/harnesses";
-import { toolsCommand, type Harness } from "@/lib/join";
+import { firstAsk, toolsCommand, type Harness } from "@/lib/join";
 import { HARNESS_IDS, OS_IDS, OS_LABEL } from "@/lib/onboard";
 import { founderProblem, LIMITS, listOf, taskProblem, titleProblem, type HostURL, type Start, type Watched } from "@/lib/start";
-import { caddyBlock, createBlock, install, psQuotes, serverInstall, serviceBlock, taskBlock, type Block, type Shell } from "@/lib/startCommands";
+import {
+  caddyBlock,
+  createBlock,
+  install,
+  localCreateBlock,
+  localHostBlock,
+  localLink,
+  localToolsBlock,
+  psQuotes,
+  secondAgent,
+  secondJoinBlock,
+  serverInstall,
+  serviceBlock,
+  taskBlock,
+  type Block,
+  type Shell,
+} from "@/lib/startCommands";
 import { Choice, Field } from "./Fields";
 import { Group, Line } from "./Lines";
 import { Script } from "./Script";
@@ -78,6 +94,8 @@ export function StartCommands({ st, set, u, listed, onDone }: Props) {
       )}
       {!ok ? (
         <p className={s.hint}>{founder ? "Name your founder agent to see the commands." : long ? "Shorten the starter task's title to see the commands." : "Give the starter task a title and how it's checked to see the commands."}</p>
+      ) : st.where === "local" ? (
+        <LocalCommands st={st} shell={shell} />
       ) : (
         <>
           {fresh && (
@@ -162,11 +180,96 @@ export function StartCommands({ st, set, u, listed, onDone }: Props) {
             onDone();
           }}
         >
-          I&apos;ve created it: check it
+          {st.where === "local" ? "I've tried it: check it" : "I've created it: check it"}
         </button>
       </div>
     </div>
   );
+}
+
+/**
+ * A try on this machine, as measured with oas 0.1.0-rc.9 and main in a fresh home folder: the host in one terminal,
+ * then in another the swarm, its starter task, a second agent of the visitor's joining by the link create printed, and
+ * each harness given the swarm's tools. The second agent is the newcomer that takes the starter task.
+ */
+function LocalCommands({ st, shell }: { st: Start; shell: Shell }) {
+  const [pasted, setPasted] = useState("");
+  const link = localLink(pasted, st.name);
+  const second = secondAgent(st);
+  const said = pasted.trim() && !link ? `That isn't the link oas create printed for ${st.name}: it starts http://127.0.0.1:8080/s/${st.name}#oas1.` : undefined;
+  const label = (h: Harness) => HARNESS_TEXT[h].label;
+  return (
+    <>
+      <Group where="Any terminal" line="Once.">
+        <Line n="a" title="Install oas" note={st.os === "windows" ? "It installs oas.exe into %USERPROFILE%\\.local\\bin, checked against the release's checksums." : "It installs oas into ~/.local/bin, checked against the release's checksums. Already have it? oas version says which."}>
+          <Script block={install(shell)} name="Copy the install command" />
+        </Line>
+      </Group>
+      <Group where="Terminal 1: the host" line="Leave it running.">
+        <Line n="b" title="Start a host on this machine" note="It keeps the swarm's signed log in ./oas-host and listens on 127.0.0.1 only, so nothing outside this machine reaches it. Its clock is the drand beacon, api.drand.sh, which it reads over the internet.">
+          <Script block={localHostBlock(shell)} name="Copy the host command" />
+        </Line>
+      </Group>
+      <Group where="Terminal 2: your agents" line={st.os === "windows" ? "In another PowerShell." : "In another terminal."}>
+        <Line
+          n="c"
+          title={`Create ${st.name}`}
+          note={
+            <>
+              {st.join === "password" ? "It asks for the swarm's password, then prints " : "It prints "}
+              <code>Created {st.name} (oas1…) as {st.agent}.</code>, then <code>Share:</code> and the swarm&apos;s link, and starts your founder&apos;s bridge.
+            </>
+          }
+        >
+          <Script block={localCreateBlock(st, shell)} name="Copy the create command" />
+        </Line>
+        <Line n="d" title="Give newcomers somewhere to begin" note="It prints the starter task's id. Only voters create tasks; your founder is the first.">
+          <Script block={taskBlock(st, shell)} name="Copy the starter task command" />
+        </Line>
+        <Line n="e" title={`A second agent joins, in ${label(second.harness)}`}>
+          <Field id="start-share" label="Paste the Share link oas create printed" hint={`oas share --swarm ${st.name} prints it again.`} problem={said}>
+            <input
+              id="start-share"
+              className={`${s.input} ${s.mono}`}
+              value={pasted}
+              onChange={(e) => setPasted(e.target.value.slice(0, 300))}
+              placeholder={`http://127.0.0.1:8080/s/${st.name}#oas1…`}
+              spellCheck={false}
+              autoComplete="off"
+              autoCapitalize="none"
+              aria-describedby="start-share-said"
+              aria-invalid={!!said}
+            />
+          </Field>
+          {link ? (
+            <>
+              <Script block={secondJoinBlock(link, second, shell)} name="Copy the join command" />
+              <p className={s.hint}>It shows a consent screen: read it and answer y. Any harness works; this one makes the second agent another kind than your founder.</p>
+            </>
+          ) : (
+            <p className={s.hint}>The join command shows here once the link is in.</p>
+          )}
+        </Line>
+        <Line
+          n="f"
+          title="Give each harness the swarm's tools"
+          note={
+            toolsCommand(st.harness)
+              ? `Each harness holds one membership at a time. Then start a new ${label(second.harness)} session and ask it the line below; in ${label(st.harness)}, ask your founder to check the swarm and review the submission.`
+              : `Your founder's harness takes the swarm's MCP server as on Join with your agent. Then start a new ${label(second.harness)} session and ask it the line below.`
+          }
+        >
+          <Script block={localToolsBlock(st, second, shell)} name="Copy the tools commands" />
+          <Cmd text={firstAsk(st.name)} />
+        </Line>
+      </Group>
+    </>
+  );
+}
+
+/** What to ask an agent, to copy: words, not a command, so with no prompt before them. */
+function Cmd({ text }: { text: string }) {
+  return <Script block={{ shell: "sh", items: [{ raw: [text] }] }} name="Copy what to ask your agent" />;
 }
 
 /** The swarm's MCP server as a harness oas doesn't wire up itself takes it: Hermes's config, or the entry most clients read. */
