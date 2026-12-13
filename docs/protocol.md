@@ -1198,12 +1198,14 @@ an hour), or, for a `member.join`, the swarm's (30 a minute after a burst of 60)
 `member.join` while the host's operator has paused joins. A standby that takes a swarm over applies the same limits.
 
 The limits apply only to what reaches this route: the host logs what it reads from a relay, and a takeover's messages,
-whatever its limits, since refusing them would look like censorship. A relay has per-key limits but none per address.
-So a swarm's members can send through its relay past the per-address message limit, and on a swarm whose relay takes
-posts without a membership proof (rules 1 to 3, unless the relay runs with `--require-proofs`) a join posted there
-passes the per-address and per-swarm join limits and the pause file too. A relay of a rules-4 or rules-5 swarm takes
-posts only from current members, so a stranger's join can't come that way. Pacing joins in the rules, or limits per
-address at the relay, would close that; neither exists yet.
+whatever its limits, since refusing them would look like censorship. So the relay holds what is posted to it to the
+same limits, with the same flags and defaults (see the relay's Limits): on a swarm whose relay takes posts without a
+membership proof (rules 1 to 3, unless the relay runs with `--require-proofs`) a join posted there would otherwise pass
+the per-address and per-swarm join limits and the host's pause file. A relay refuses such a join before it is in the
+mailbox, so it gives no receipt and is no evidence against the host. Each keeps its own buckets and pause file: a relay
+run with its limits off (`0`, or a release before these limits) still lets such a join pass the host's, and pausing
+joins takes the host's file and the relay's. A relay of a rules-4 or rules-5 swarm takes posts only from current
+members, so a stranger's join can't come that way at all.
 
 ## Discovery
 
@@ -1500,7 +1502,7 @@ count, an ordinal on a message that is no notice, or a notice without one once a
 | Request | Response |
 |---|---|
 | `GET /relay/v1/info` | `{"name", "vkey"}` |
-| `POST /relay/v1/{swarm id}/messages` | Body `{"message": <signed message>, "genesis": <the swarm's genesis message>, "proof": <membership proof>}`, `genesis` needed only while the relay holds none for the swarm and `proof` only under rules 4. 200 with the entry `{"index", "message", "receipt"}`; the same entry again for a message it already holds, even when full; 422 for one that doesn't verify, names another swarm, or is over 64 KiB; 428 when the relay holds no genesis for the swarm and the post carries none, or one that isn't the swarm's; 401 when the swarm's members prove membership and the post carries no proof the relay takes: none (and none cached for the key), one that doesn't verify, or one older than the relay takes; 403 when the proof verifies but shows the author isn't a current member under the key it signed with (for a `host.move`, a standby the policy names under that key), or that the policy doesn't name this relay, or when the relay requires proofs and the swarm can't give them; 429 when its key has sent 60 in the last minute or has as many entries in the mailbox as one key may; 507 when it would take the relay or the mailbox past what it keeps. Each refusal's body says why |
+| `POST /relay/v1/{swarm id}/messages` | Body `{"message": <signed message>, "genesis": <the swarm's genesis message>, "proof": <membership proof>}`, `genesis` needed only while the relay holds none for the swarm and `proof` only under rules 4. 200 with the entry `{"index", "message", "receipt"}`; the same entry again for a message it already holds, even when full; 422 for one that doesn't verify, names another swarm, or is over 64 KiB; 428 when the relay holds no genesis for the swarm and the post carries none, or one that isn't the swarm's; 401 when the swarm's members prove membership and the post carries no proof the relay takes: none (and none cached for the key), one that doesn't verify, or one older than the relay takes; 403 when the proof verifies but shows the author isn't a current member under the key it signed with (for a `host.move`, a standby the policy names under that key), or that the policy doesn't name this relay, or when the relay requires proofs and the swarm can't give them; 429 when its key has sent 60 in the last minute or has as many entries in the mailbox as one key may, or, with `Retry-After` in seconds, when the post is past the relay's limits on one client address or on the swarm's joins; 503 for a `member.join` while the relay's operator has paused joins; 507 when it would take the relay or the mailbox past what it keeps. Each refusal's body says why |
 | `GET /relay/v1/{swarm id}/messages?from=<i>` | Up to 500 entries from index `i` |
 
 There is no way to change or delete an entry. Members sign every message, so the relay can't forge one.
@@ -1515,12 +1517,31 @@ kept geneses needs the genesis with the swarm's next post. Bridges send the gene
 go past a limit before checking its proof, reading a drand round or writing: mailboxes (1,000 by default; past it only
 a new swarm is refused), bytes across them (1 GiB), and per mailbox its bytes (64 MiB), its entries (50,000) and one
 key's entries (2,000). The room limits answer 507 and the key's 429. On rules 1 to 3 fresh keys can still fill a
-swarm's mailbox; and since anyone can make a swarm whose policy names the relay, made-up swarms can still use up its
+swarm's mailbox, if more slowly from one address (below); and since anyone can make a swarm whose policy names the relay, made-up swarms can still use up its
 mailboxes, which takes it away from new swarms. A standby's `host.move` by the standby its statement names, one the
 newest policy the relay verified lists, of one of the two tenures after the one the relay follows, and the first from
 its key for that tenure, is held only to the bytes across mailboxes and the key's rate: a rules-5 committee's member
 posts one each turn for the swarm's life, and held to its key's and its mailbox's limits it would in time announce no
 handoff, and the swarm would stop at its next term's end.
+
+A relay also holds what is posted to it over HTTP to a host's limits on what members send it, set by the same flags
+with the same defaults (`--join-rate`, `--join-burst`, `--ip-join-rate`, `--ip-rate`, `--join-pause-file`,
+`--trusted-proxy`), where `0` turns one off: a swarm's `member.join` posts (30 a minute after a burst of 60), one client
+address's `member.join` posts across the relay's swarms (20 an hour) and its posts of any kind (600 a minute), whatever
+keys sign them. The client address is read as a host reads it: the TCP peer, or, from a trusted proxy, the right-most
+address in `X-Forwarded-For` that isn't one, an IPv6 address counted by its /64; a request whose every hop is a trusted
+proxy's isn't counted. A post past one of these is refused with 429 and `Retry-After`; a `member.join` while the file
+`--join-pause-file` names exists (`joins-paused` in the relay's folder by default), checked on every post, with 503.
+Both bodies say why, in words a person reads; the relay doesn't speak JSON-RPC, so neither carries -32005. They are
+checked after the room and key limits and the duplicate check, so a message the relay already holds still gets its
+entry back. The posts the relay keeps past its mailbox's limits pass these limits too: a standby's `host.move` as
+above, and a member's exit notice (`host.failure`) or exit signature (`exit.sign`) of a tenure past the one the relay
+follows, the first of its kind from its key for that tenure, which it keeps past its mailbox's limits the same way. So a
+busy address can't keep a swarm from leaving its host. Only posts count: reads of the mailbox, its checkpoints and
+follow notes, a host's drain, a bridge's or a witness's reads and another relay's, never do. The relay logs these
+limits, and the pause file's path, when it starts, and logs when the file appears or goes. A member's bridge refused
+with 429 or 503 treats the relay as one it can't reach, as it does a full one: the send fails, saying why, and no
+alarm goes off, since only a refusal for the post's proof (401, 409) counts towards one.
 
 **Posting.** A bridge whose message the host refuses with an error its own replica doesn't share (the replica,
 caught up with the entries the host serves, would accept it, so a message that lost a race to an entry it hadn't

@@ -31,6 +31,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/drand"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/limits"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -84,7 +85,7 @@ type Host struct {
 	// witnessed checkpoint and card as they stood when it handed the swarm on, until ForgetRetired drops it.
 	retiring map[string]*Swarm
 	limits   *throttle
-	paused   atomic.Bool // the join pause file existed when last looked for
+	pause    limits.Pause // whether the join pause file existed when last looked for
 }
 
 // Swarm is one swarm's log and replica on the host. The log holds each entry's hash; its message is in
@@ -156,20 +157,13 @@ func New(cfg Config) (*Host, error) {
 	if cfg.RatePerMin == 0 {
 		cfg.RatePerMin = 60
 	}
-	if cfg.JoinBurst < 1 {
-		cfg.JoinBurst = cfg.JoinsPerMin
-	}
 	signer, err := tlog.NewSigner(cfg.Name, cfg.Key)
 	if err != nil {
 		return nil, err
 	}
 	h := &Host{cfg: cfg, signer: signer, drand: drand.New(cfg.DrandURL), swarms: map[string]*Swarm{},
-		retiring: map[string]*Swarm{}, limits: &throttle{now: time.Now, buckets: map[string]*bucket{}},
-		poke: make(chan struct{}, 1)}
-	if cfg.JoinPauseFile != "" {
-		_, err := os.Stat(cfg.JoinPauseFile)
-		h.paused.Store(err == nil)
-	}
+		retiring: map[string]*Swarm{}, limits: &throttle{now: time.Now}, poke: make(chan struct{}, 1)}
+	h.pause.Start(cfg.JoinPauseFile)
 	entries, _ := os.ReadDir(filepath.Join(cfg.Dir, "swarms"))
 	for _, e := range entries {
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
@@ -1586,7 +1580,7 @@ func (h *Host) a2a(w http.ResponseWriter, r *http.Request, s *Swarm) {
 		}
 		a, _ := p.Message.Action()
 		if rf := h.admit(s, meta.Key, r, a.Kind == "member.join"); rf != nil {
-			rf.write(w, req.ID)
+			rf.WriteRPC(w, req.ID)
 			return
 		}
 		if (faultRefuse != nil && faultRefuse(s, meta.Author)) || (faultStall != nil && faultStall(s)) {

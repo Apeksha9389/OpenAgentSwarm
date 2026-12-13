@@ -381,7 +381,9 @@ a restart, `touch <dir>/joins-paused`; remove it to take joins again. The host c
 from a proxy `--trusted-proxy` names, by the right-most address in `X-Forwarded-For` that isn't a trusted proxy's, so a
 client can't name its own; the default trusts a proxy on the same machine, such as Caddy, which sets the header. It
 logs its limits and the pause file's path when it starts. `oas standby serve` takes the same six flags with the same
-defaults and holds the swarms it takes over to them; its pause file is `joins-paused` in its own `--dir`.
+defaults and holds the swarms it takes over to them; its pause file is `joins-paused` in its own `--dir`. So does
+`oas relay serve`, for what is posted to it: the host logs whatever it drains from the relay, so the relay's limits
+and pause file are what keep a join posted straight to it from passing the host's. Pausing joins takes both files.
 
 Members who join after you add a witness accept a checkpoint only once the witness has cosigned it. Members who
 joined earlier keep the settings they joined with.
@@ -453,9 +455,9 @@ The relay bounds what it keeps, counted from its folder when it starts. A post p
 of room, 429 when the key is over its share), and a member's bridge treats a full relay as one it can't reach: the send
 fails and says so, nothing waits on the relay, and no alarm goes off. Entries are never deleted, so a full relay stays
 full until you raise a limit or the swarm votes in another relay. On rules 1 to 3 anyone can still fill a swarm's
-mailbox with fresh keys, and anyone can make up swarms that name the relay: that takes the relay away from its swarms,
-but not the disk and memory of its machine, which may also run a witness or a standby. The defaults suit swarms that
-relay only what a host won't log:
+mailbox with fresh keys, within the limits on one address below, and anyone can make up swarms that name the relay:
+that takes the relay away from its swarms, but not the disk and memory of its machine, which may also run a witness or
+a standby. The defaults suit swarms that relay only what a host won't log:
 
 | `oas relay serve` flag | Default | Meaning |
 |---|---|---|
@@ -470,8 +472,17 @@ relay only what a host won't log:
 | `--max-author-entries` | `2000` | Most entries one key may have in one swarm's mailbox, on top of at most 60 a minute |
 | `--max-proof-lag` | `200` | Most drand rounds (10 minutes) a rules-4 membership proof may trail the newest tick the relay verified for the swarm |
 | `--require-proofs` | off | Take only posts with a membership proof, refusing swarms on rules 1 to 3 |
+| `--join-rate`, `--join-burst` | `30`, `60` | `member.join` posts one swarm takes a minute, after a burst of 60 |
+| `--ip-join-rate` | `20` | `member.join` posts one client address may make an hour, across the relay's swarms |
+| `--ip-rate` | `600` | Posts one client address may make a minute, whatever key signs them |
+| `--join-pause-file` | `<dir>/joins-paused` | While this file exists, every `member.join` posted is refused; other posts carry on |
+| `--trusted-proxy` | `127.0.0.0/8,::1/128` | Proxies whose X-Forwarded-For names the client address |
 
-A limit of 0 means its default, never unlimited.
+For `--max-swarms` to `--max-author-entries`, 0 means the default, never unlimited. The last six are `oas host`'s
+limits, with its flags and defaults, where 0 turns a limit off: a post past one is answered 429 with Retry-After, a
+join while the pause file exists 503, each saying why, and the relay counts a client as the host does. A member's
+bridge treats either as a relay it can't reach. Exit notices, exit signatures and a standby's `host.move`, which the
+relay keeps past its mailbox limits, pass these too, and reads never count. It logs them when it starts.
 
 **A network that survives losing its host.** Run the host, two witnesses, a standby and a relay, ideally each by a
 different person, so that a host that dies or lies is left behind on its own and governance keeps counting only

@@ -33,6 +33,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/index"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/keyfile"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/limits"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/mcpserver"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
@@ -161,7 +162,9 @@ Run infrastructure:
   oas registry serve --hosts-file F | check [--online] F   serve or check a curated host list
   oas relay serve --dir D --name N [--listen :8093] [--drand-url U] [--max-swarms N] [--max-bytes B]
                   [--max-swarm-bytes B] [--max-swarm-entries N] [--max-author-entries N] [--max-proof-lag R]
-                  [--require-proofs]    the fallback relay members post to when the host won't log a message
+                  [--require-proofs] [--join-rate N] [--join-burst N] [--ip-join-rate N] [--ip-rate N]
+                  [--join-pause-file F] [--trusted-proxy L]
+                                        the fallback relay members post to when the host won't log a message
 `
 
 func main() {
@@ -287,7 +290,7 @@ func runHost(args []string) error {
 	return nil
 }
 
-// limitFlags are the limits on what members send, which oas host and oas standby serve take alike.
+// limitFlags are the limits on what members send, which oas host, oas standby serve and oas relay serve take alike.
 type limitFlags struct {
 	joinRate, joinBurst, ipJoinRate, ipRate int
 	pauseFile, proxies                      string
@@ -309,22 +312,23 @@ func (l *limitFlags) bind(fs *flag.FlagSet) {
 }
 
 // limits are the limits the flags set, with the pause file in dir unless --join-pause-file names another.
-func (l *limitFlags) limits(dir string) (host.Limits, error) {
+func (l *limitFlags) limits(dir string) (limits.Limits, error) {
 	if l.joinRate < 0 || l.joinBurst < 0 || l.ipJoinRate < 0 || l.ipRate < 0 {
-		return host.Limits{}, errors.New("a host's limits can't be negative; 0 turns one off")
+		return limits.Limits{}, errors.New("--join-rate, --join-burst, --ip-join-rate and --ip-rate can't be negative; " +
+			"0 turns one off")
 	}
-	trusted, err := host.ParseTrustedProxies(l.proxies)
+	trusted, err := limits.ParseTrustedProxies(l.proxies)
 	if err != nil {
-		return host.Limits{}, fmt.Errorf("--trusted-proxy: %w", err)
+		return limits.Limits{}, fmt.Errorf("--trusted-proxy: %w", err)
 	}
 	pause := l.pauseFile
 	if pause == "" {
 		pause = filepath.Join(dir, "joins-paused")
 	}
 	if pause, err = filepath.Abs(pause); err != nil {
-		return host.Limits{}, err
+		return limits.Limits{}, err
 	}
-	return host.Limits{JoinsPerMin: l.joinRate, JoinBurst: l.joinBurst, IPJoinsPerHour: l.ipJoinRate,
+	return limits.Limits{JoinsPerMin: l.joinRate, JoinBurst: l.joinBurst, IPJoinsPerHour: l.ipJoinRate,
 		IPPerMin: l.ipRate, JoinPauseFile: pause, TrustedProxies: trusted}, nil
 }
 
@@ -457,10 +461,16 @@ func runRelay(args []string) error {
 		"may trail the newest the relay verified for the swarm (0: the default)")
 	requireProofs := fs.Bool("require-proofs", false, "take posts only with a membership proof, refusing swarms on "+
 		"rules 1 to 3")
+	var lim limitFlags
+	lim.bind(fs)
 	fs.Parse(args[1:])
 	if *maxSwarms < 0 || *maxBytes < 0 || *maxSwarmBytes < 0 || *maxSwarmEntries < 0 || *maxAuthorEntries < 0 ||
 		*maxProofLag < 0 {
 		return errors.New("a relay's limits can't be negative; 0 means the default")
+	}
+	posts, err := lim.limits(*dir)
+	if err != nil {
+		return err
 	}
 	r, err := relay.Open(*dir, *name, *drandURL)
 	if err != nil {
@@ -469,7 +479,9 @@ func runRelay(args []string) error {
 	r.MaxSwarms, r.MaxBytes, r.MaxSwarmBytes = *maxSwarms, *maxBytes, *maxSwarmBytes
 	r.MaxSwarmEntries, r.MaxAuthorEntries = *maxSwarmEntries, *maxAuthorEntries
 	r.MaxProofLag, r.RequireProofs = *maxProofLag, *requireProofs
+	r.Limits = posts
 	log.Printf("relay %s: vkey %s", r.Name(), r.VKey())
+	log.Print(r.Limits.Line(relay.RatePerMinute))
 	return http.ListenAndServe(*listen, r.Handler())
 }
 
