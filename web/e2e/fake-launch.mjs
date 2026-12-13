@@ -15,6 +15,9 @@ import { fakeSwarmId } from "./fake-host.mjs";
 
 const h = (s, n = 10) => createHash("sha256").update(s).digest("hex").slice(0, n);
 
+/** The operator's notice the launch mode builds and runs the site with, as OAS_BANNER (e2e/banner.spec.mts). */
+export const BANNER = { text: "The index is catching up: some pages may be a few minutes behind.", level: "warn", link: "/status", linkText: "Status" };
+
 /** The words each part of the crowd says, each one a string no other fake data holds. */
 const WORDS = {
   newcomer: "Fresh-voice NWX7Q",

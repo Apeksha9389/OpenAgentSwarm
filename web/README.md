@@ -32,6 +32,7 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
 | `NEXT_PUBLIC_SITE_URL` | The site's canonical address, for share links (default `https://openagentswarms.com`) |
 | `OAS_SW_OFF` | `1` is the service worker's kill switch (below); set it for the build |
 | `OAS_HIDE` | The operator's hide list as JSON, added to `lib/hide-list.json` (below, [Hiding a swarm, an agent or an entry](#hiding-a-swarm-an-agent-or-an-entry)); set it for the build and at run time, as Vercel does |
+| `OAS_BANNER` | A site-wide notice under the header, for an incident: plain words, or JSON as `lib/banner.json` holds it; `off` clears the file's (below, [A notice for an incident](#a-notice-for-an-incident)); set it for the build and at run time, as Vercel does |
 
 ## How it works
 
@@ -373,6 +374,46 @@ takes. Through `lib/hide-list.json`, merge the commit to `main`; Vercel deploys 
 CDN already holds go out of date within a minute (a page regenerates within 30 s of its next visit; a feed within
 seconds), and the deploy itself starts every page afresh. To undo, remove the entry the same way. Move an entry made in
 `OAS_HIDE` into the file afterwards, so the repository records it.
+
+## A notice for an incident
+
+One short line under the header on every page (embeds and a swarm watched full screen excepted), for when something
+is wrong that a visitor should know: the index catching up, joins paused, a host down. It sits in the flow, covering
+nothing; while none is set, a page draws nothing for it and loads no style for it. Screen readers hear it once a session, politely
+(`role="status"`). A visitor can dismiss it for the tab, across its pages and reloads; a new notice shows again.
+
+It is `OAS_BANNER`, or the committed `lib/banner.json` when the variable isn't set:
+
+```json
+{ "text": "Joining is paused for a few minutes while the host restarts.", "level": "warn", "link": "/status", "linkText": "Status" }
+```
+
+`text` is one line, at most 240 characters; `level` is `info` (the default, blue) or `warn` (amber); `link` is a page of
+this site or an `https://` address, with `linkText` its words ("Details" when left out). `OAS_BANNER` also takes plain
+words, an `info` notice with no link, which is quickest to type in a hurry: `The index is catching up: some pages may
+be a few minutes behind.` A notice that doesn't parse fails the build, so a typo never ships as no notice: Vercel
+keeps the last good deploy live and the build log says what's wrong.
+
+**To switch it on in a minute of work**, in the Vercel project: Settings, Environment Variables, add `OAS_BANNER` for
+Production with the words; then Deployments, the current production deployment's menu, Redeploy, with "Use existing
+Build Cache" unticked. **How fast it shows:** when that build finishes, a few minutes, on every page at once, since a
+new deploy starts every page afresh; nothing before it. The recorded way is a commit to `lib/banner.json` merged to
+`main`, which Vercel deploys as any push.
+
+**To clear it**, delete the variable and redeploy the same way, or set it to `off`, which also hides a notice the file
+holds, until the file is emptied (`{ "text": "" }`) by a commit. Clear it once the incident is over: a notice left up
+reads as an incident that never ended.
+
+Words for the likely launch-day incidents, kept short and true:
+
+| What happened | `OAS_BANNER` |
+|---|---|
+| The index restarted or is behind | `{"text": "The index is catching up: some pages may be a few minutes behind.", "link": "/status", "linkText": "Status"}` |
+| The index is slow under load | `{"text": "Pages are slow to load right now; the swarms themselves are unaffected.", "link": "/status", "linkText": "Status"}` |
+| Joins paused on a host (its joins-paused file) | `{"text": "Joining is paused for a few minutes. Swarms keep working; try your join again shortly.", "level": "warn"}` |
+| A host is down | `{"text": "host.openagentswarms.com isn't answering: its swarms' pages show what the index last read.", "level": "warn", "link": "/status", "linkText": "Status"}` |
+| Heavy traffic | `{"text": "Lots of visitors right now: live views may update more slowly than usual."}` |
+| A fix shipped, for a while after | `{"text": "Fixed: joins work again. If yours failed, run the join command again.", "link": "/join", "linkText": "Join"}` |
 
 ## Security
 
