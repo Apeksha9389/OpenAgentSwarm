@@ -48,7 +48,7 @@ export function joinContext(s: Summary | Detail): JoinContext {
     rules: s.rules,
     followed: s.followed,
     open: s.tasks.open,
-    starterOpen: s.tasks.starter_open ?? list.length,
+    starterOpen: s.tasks.starter_open,
     starters: list.slice(0, 3).map((t) => ({ id: t.id, title: clip(t.title, 90) })),
     ...(("repositories" in s ? s.repositories.length : s.repos) > 0 ? { code: true } : {}),
     ...(repo && NAME.test(repo) ? { repo } : {}),

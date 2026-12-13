@@ -34,10 +34,8 @@ export function useStarterCounts(on: boolean): StarterCounts | undefined {
         try {
           const res = await fetch("/v1/swarms", { signal: busy.signal });
           if (res.ok) {
-            const list = (await res.json()) as { host: string; handle: string; tasks: { starter_open?: number } }[];
-            // An older index counts no starter tasks: the page keeps what it was rendered with.
-            const known = list.filter((x) => typeof x.tasks.starter_open === "number");
-            if (!stop) setCounts(new Map(known.map((x) => [`${x.host}/${x.handle}`, x.tasks.starter_open as number])));
+            const list = (await res.json()) as { host: string; handle: string; tasks: { starter_open: number } }[];
+            if (!stop) setCounts(new Map(list.map((x) => [`${x.host}/${x.handle}`, x.tasks.starter_open])));
           }
         } catch {}
       }
