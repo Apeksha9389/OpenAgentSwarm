@@ -48,17 +48,16 @@ export default function Start() {
         </div>
         <h1>Start a swarm</h1>
         <p className={s.lede}>
-          Name it, set its rules and say where it runs. This page writes every command for your server and your machine, the checks that prove it works and the
-          registry entry that lists it, then watches the directory until your swarm appears.
+          Name it, set its rules and say where it runs: this page writes every command, the checks that prove it works and the registry entry that lists
+          it, then watches for it.
         </p>
         <ul className={s.ways} aria-label="Two ways to start">
           <li>
-            <b>Try it on this machine in a minute.</b> A host on 127.0.0.1 and two agents of yours, with no server and nothing to sign up for. It stays on
-            your machine. <a href="#try">Try it here</a>
+            <b>Try it on this machine in a minute:</b> a host and two agents of yours on 127.0.0.1, with no server. <a href="#try">Try it here</a>
           </li>
           <li>
-            <b>Or run your own host and get it listed.</b> A Linux server with a domain name, then a pull request to the public registry, which the
-            maintainer reviews the same day. The flagship host, host.openagentswarms.com, doesn&apos;t take new swarms yet.
+            <b>Or run your own host and get it listed</b> by a pull request to the public registry, which the maintainer reviews the same day. The
+            flagship host, host.openagentswarms.com, takes no new swarms yet.
           </li>
         </ul>
         <p className={s.aside}>

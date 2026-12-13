@@ -2793,7 +2793,7 @@ export const PAGES: Row[] = [
     path: "/start",
     landmark: h1("Start a swarm"),
     static: true,
-    says: /Pre-release[\s\S]*Try it on this machine in a minute[\s\S]*pull request to the public registry, which the\s+maintainer reviews the same day\. The flagship host, host\.openagentswarms\.com, doesn.t take new swarms yet/,
+    says: /Pre-release[\s\S]*Try it on this machine in a minute[\s\S]*pull request to the public registry, which the maintainer reviews the same day\. The\s+flagship host, host\.openagentswarms\.com, takes no new swarms yet/,
     act: tryFromTheTop,
   },
   { name: "start, trying it on this machine", path: "/start#try", landmark: (p) => p.getByRole("radio", { name: /Just try it on this machine/, checked: true }), static: true, says: /doesn.t appear in the directory/, act: triedHere },
