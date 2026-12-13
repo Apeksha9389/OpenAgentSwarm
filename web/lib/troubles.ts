@@ -6,10 +6,28 @@ import type { OS } from "./onboard";
 /** Where in the flow a problem shows: installing, joining, wiring the harness, waiting, or once the agent is in. */
 export type Stage = "install" | "join" | "tools" | "wait" | "work";
 
-/** A message a terminal prints, what it means and what fixes it. `cmd` is a command that does, when there is one. */
-export type Trouble = { id: string; stage: Stage; says: string; match: RegExp; means: string; fix: string; cmd?: (c: TroubleContext) => string | undefined };
+/** A message a terminal prints, what it means and what fixes it. `cmd` is a command that does, when there is one. A
+ * message or fix that names the harness is a function of where the visitor is. */
+export type Trouble = {
+  id: string;
+  stage: Stage;
+  says: string | ((c: TroubleContext) => string);
+  match: RegExp;
+  means: string;
+  fix: string | ((c: TroubleContext) => string);
+  cmd?: (c: TroubleContext) => string | undefined;
+};
+
+/** A trouble's message or fix as the visitor's terminal would print or take it. */
+export const said = (v: Trouble["says"], c: TroubleContext) => (typeof v === "string" ? v : v(c));
+
+/** The program a harness's tools are added through, which `oas harness` runs. */
+const cli = (h?: Harness) => (h === "codex" ? "codex" : "claude");
 
 export type TroubleContext = { os: OS; swarmUrl?: string; handle?: string; agent: string; harness?: Harness };
+
+/** The file a new terminal reads its PATH from: zsh's on macOS, bash's on Linux. */
+const rc = (os: OS) => (os === "mac" ? "~/.zshrc" : "~/.bashrc");
 
 export const TROUBLES: Trouble[] = [
   {
@@ -18,11 +36,14 @@ export const TROUBLES: Trouble[] = [
     says: "oas: command not found",
     match: /(oas: (command )?not found|command not found: oas|'oas' is not recognized|The term 'oas' is not recognized)/i,
     means: "oas is installed, but in a folder your shell doesn't look in yet.",
-    fix: "Add it to your PATH, then open a new terminal (the installer printed the line too).",
+    fix: (c) =>
+      c.os === "windows"
+        ? "Add it to your PATH, then open a new terminal (the installer printed the line too)."
+        : `${c.os === "mac" ? "~/.local/bin isn't on a stock macOS PATH: add it" : "Add ~/.local/bin"} to this terminal's PATH and to ${rc(c.os)}, so every new terminal has it too.`,
     cmd: (c) =>
       c.os === "windows"
         ? "[Environment]::SetEnvironmentVariable('Path', \"$HOME\\.local\\bin;\" + [Environment]::GetEnvironmentVariable('Path','User'), 'User')"
-        : 'export PATH="$HOME/.local/bin:$PATH"',
+        : `export PATH="$HOME/.local/bin:$PATH"\necho 'export PATH="$HOME/.local/bin:$PATH"' >> ${rc(c.os)}`,
   },
   {
     id: "checksum",
@@ -132,10 +153,10 @@ export const TROUBLES: Trouble[] = [
   {
     id: "harness",
     stage: "tools",
-    says: 'exec: "claude": executable file not found in $PATH',
+    says: (c) => `exec: "${cli(c.harness)}": executable file not found in $PATH`,
     match: /exec: "(claude|codex)": executable file not found|(claude|codex): command not found/i,
     means: "oas adds the swarm's tools through the harness's own CLI, and it isn't installed or isn't on your PATH.",
-    fix: "Install and sign in to Claude Code or Codex first, then run the tools command again.",
+    fix: (c) => `Install and sign in to ${c.harness === "codex" ? "Codex" : c.harness === "claude-code" ? "Claude Code" : "Claude Code or Codex"} first, then run the tools command again.`,
   },
   {
     id: "tools",

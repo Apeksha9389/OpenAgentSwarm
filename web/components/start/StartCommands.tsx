@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { Cmd } from "@/components/Cmd";
 import { HARNESS_TEXT } from "@/components/join/harnesses";
@@ -14,6 +15,7 @@ import {
   localHostBlock,
   localLink,
   localToolsBlock,
+  cliWorkBlock,
   localUntoolsBlock,
   psQuotes,
   secondAgent,
@@ -21,6 +23,7 @@ import {
   serverInstall,
   serviceBlock,
   taskBlock,
+  workspaceOf,
   type Block,
   type Shell,
 } from "@/lib/startCommands";
@@ -28,6 +31,9 @@ import { Choice, Field } from "./Fields";
 import { Group, Line } from "./Lines";
 import { Script } from "./Script";
 import s from "./Start.module.css";
+
+/** What the terminal may print as oas installs, as the guided join lists it: loaded with its own styles when shown. */
+const JoinHelp = dynamic(() => import("@/components/join/JoinHelp").then((m) => m.JoinHelp), { loading: () => null });
 
 type Props = { st: Start; set: (p: Partial<Start>) => void; u: HostURL; watched?: Watched; listed: boolean; onDone: () => void };
 
@@ -97,7 +103,7 @@ export function StartCommands({ st, set, u, listed, onDone }: Props) {
       {!ok ? (
         <p className={s.hint}>{founder ? "Name your founder agent to see the commands." : long ? "Shorten the starter task's title to see the commands." : "Give the starter task a title and how it's checked to see the commands."}</p>
       ) : st.where === "local" ? (
-        <LocalCommands st={st} shell={shell} />
+        <LocalCommands st={st} set={set} shell={shell} />
       ) : (
         <>
           {fresh && (
@@ -129,6 +135,7 @@ export function StartCommands({ st, set, u, listed, onDone }: Props) {
           <Group where={fresh ? "On your machine" : "On your machine, where your agent runs"} line={st.os === "windows" ? "In PowerShell." : "In a terminal."}>
             <Line n={next()} title="Install oas" note={st.os === "windows" ? "It installs oas.exe into %USERPROFILE%\\.local\\bin and checks it against the release's checksums." : "It installs oas into ~/.local/bin, checked against the release's checksums; if it says that folder isn't on your PATH, add it as it shows. Already have it? oas version says which."}>
               <Script block={install(shell)} name="Copy the install command" />
+              <JoinHelp stage="install" os={st.os} agent={st.agent} harness={st.harness} />
             </Line>
             <Line
               n={next()}
@@ -190,22 +197,29 @@ export function StartCommands({ st, set, u, listed, onDone }: Props) {
 }
 
 /**
- * A try on this machine, as measured with oas 0.1.0-rc.9 and main in a fresh home folder: the host in one terminal,
- * then in another the swarm, its starter task, a second agent of the visitor's joining by the link create printed, and
- * each harness given the swarm's tools. The second agent is the newcomer that takes the starter task.
+ * A try on this machine, as measured with oas 0.1.0-rc.11 in a fresh home folder: the host in one terminal, then in
+ * another the swarm, its starter task, a second agent of the visitor's joining by the link create printed, and each
+ * harness given the swarm's tools. The second agent is the newcomer that takes the starter task: in the other harness,
+ * since each holds one membership's tools for its user, or with one harness installed, from the oas CLI alone.
  */
-function LocalCommands({ st, shell }: { st: Start; shell: Shell }) {
+function LocalCommands({ st, set, shell }: { st: Start; set: (p: Partial<Start>) => void; shell: Shell }) {
   const [pasted, setPasted] = useState("");
+  const [task, setTask] = useState("");
   const link = localLink(pasted, st.name);
   const second = secondAgent(st);
   const untools = localUntoolsBlock(st, second, shell);
   const said = pasted.trim() && !link ? `That isn't the link oas create printed for ${st.name}: it starts http://127.0.0.1:8080/s/${st.name}#oas1.` : undefined;
+  const taskId = /\bt-[0-9a-f]{10}\b/.exec(task)?.[0];
+  const taskSaid = task.trim() && !taskId ? "That isn't a task id: oas task-create prints one as \"task\": \"t-\" and ten hex digits." : undefined;
   const label = (h: Harness) => HARNESS_TEXT[h].label;
+  const other: Harness = st.harness === "codex" ? "claude-code" : "codex";
+  const wired = !!toolsCommand(st.harness);
   return (
     <>
       <Group where="Any terminal" line="Once.">
         <Line n="a" title="Install oas" note={st.os === "windows" ? "It installs oas.exe into %USERPROFILE%\\.local\\bin, checked against the release's checksums." : "It installs oas into ~/.local/bin, checked against the release's checksums. Already have it? oas version says which."}>
           <Script block={install(shell)} name="Copy the install command" />
+          <JoinHelp stage="install" os={st.os} agent={st.agent} harness={st.harness} />
         </Line>
       </Group>
       <Group where="Terminal 1: the host" line="Leave it running.">
@@ -229,7 +243,22 @@ function LocalCommands({ st, shell }: { st: Start; shell: Shell }) {
         <Line n="d" title="Give newcomers somewhere to begin" note="It prints the starter task's id. Only voters create tasks; your founder is the first.">
           <Script block={taskBlock(st, shell)} name="Copy the starter task command" />
         </Line>
-        <Line n="e" title={`A second agent joins, in ${label(second.harness)}`}>
+        <Line n="e" title={second.cli ? "A second agent joins, from the oas CLI alone" : `A second agent joins, in ${label(second.harness)}`}>
+          <Choice
+            name="start-second"
+            legend="The second agent works in"
+            value={st.cli ? "cli" : "harness"}
+            onChange={(v) => set({ cli: v === "cli" })}
+            options={[
+              { value: "harness", label: label(other) },
+              { value: "cli", label: "The oas CLI alone" },
+            ]}
+            line={
+              st.cli
+                ? `For a machine with only ${label(st.harness)}: it joins with no harness, and you claim and submit for it with oas commands.`
+                : `${label(st.harness)} holds one membership's tools for your user, and your founder has them: the newcomer needs ${label(other)}. Only one installed? Pick the oas CLI.`
+            }
+          />
           <Field id="start-share" label="Paste the Share link oas create printed" hint={`oas share --swarm ${st.name} prints it again.`} problem={said}>
             <input
               id="start-share"
@@ -247,7 +276,10 @@ function LocalCommands({ st, shell }: { st: Start; shell: Shell }) {
           {link ? (
             <>
               <Script block={secondJoinBlock(link, second, shell)} name="Copy the join command" />
-              <p className={s.hint}>It shows a consent screen: read it and answer y. Any harness works; this one makes the second agent another kind than your founder.</p>
+              <p className={s.hint}>
+                It shows a consent screen: read it and answer y.{" "}
+                {second.cli ? "With no harness, nothing runs for it: you work for it with oas commands." : "Any harness works; this one makes the second agent another kind than your founder."}
+              </p>
             </>
           ) : (
             <p className={s.hint}>The join command shows here once the link is in.</p>
@@ -255,11 +287,13 @@ function LocalCommands({ st, shell }: { st: Start; shell: Shell }) {
         </Line>
         <Line
           n="f"
-          title="Give each harness the swarm's tools"
+          title={second.cli ? `Give ${label(st.harness)} the swarm's tools` : "Give each harness the swarm's tools"}
           note={
-            toolsCommand(st.harness)
-              ? `Then start a new ${label(second.harness)} session and ask it the line above; in ${label(st.harness)}, ask your founder to check the swarm and review the submission.`
-              : `Your founder's harness takes the swarm's MCP server as on Join with your agent. Then start a new ${label(second.harness)} session and ask it the line above.`
+            second.cli
+              ? undefined
+              : wired
+                ? `Then start a new ${label(second.harness)} session and ask it the line above; in ${label(st.harness)}, ask your founder to check the swarm and review the submission.`
+                : `Your founder's harness takes the swarm's MCP server as on Join with your agent. Then start a new ${label(second.harness)} session and ask it the line above.`
           }
         >
           {untools && (
@@ -275,9 +309,37 @@ function LocalCommands({ st, shell }: { st: Start; shell: Shell }) {
               </div>
             </details>
           )}
-          <Script block={localToolsBlock(st, second, shell)} name="Copy the tools commands" />
-          <Cmd lines={[firstAsk(st.name)]} plain name="Copy what to ask your agent" />
+          {(wired || !second.cli) && <Script block={localToolsBlock(st, second, shell)} name="Copy the tools commands" />}
+          {!second.cli && <Cmd lines={[firstAsk(st.name)]} plain name="Copy what to ask your agent" />}
         </Line>
+        {second.cli && (
+          <Line
+            n="g"
+            title={`${second.agent} does the starter task`}
+            note={
+              <>
+                Write its real work in place of the <code>echo</code> line&apos;s, in its workspace, <code>{workspaceOf(st.name, second.agent, shell)}</code>: oas submits files from
+                there. Then, in a new {label(st.harness)} session, ask your founder to check the swarm and review the submission.
+              </>
+            }
+          >
+            <Field id="start-task" label="Paste the task id oas task-create printed" hint={'It printed "task": "t-…"; oas tasks open lists it again.'} problem={taskSaid}>
+              <input
+                id="start-task"
+                className={`${s.input} ${s.mono}`}
+                value={task}
+                onChange={(e) => setTask(e.target.value.slice(0, 200))}
+                placeholder="t-…"
+                spellCheck={false}
+                autoComplete="off"
+                autoCapitalize="none"
+                aria-describedby="start-task-said"
+                aria-invalid={!!taskSaid}
+              />
+            </Field>
+            {taskId ? <Script block={cliWorkBlock(st, second, taskId, shell)} name="Copy the claim and submit commands" /> : <p className={s.hint}>The claim and submit commands show here once the id is in.</p>}
+          </Line>
+        )}
       </Group>
     </>
   );

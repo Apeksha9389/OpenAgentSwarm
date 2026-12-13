@@ -2,7 +2,27 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Response as Reply, type Route, type Page as Tab } from "@playwright/test";
 import { contrastAsItArrives } from "./checks.mts";
 import { ARRIVAL, build, HOST, NEWCOMER, older, OTHER_HOSTS, PAUSED_REVIEW, PRIZED, provSteps, RESULTS_LEAN, RESUBMITTED, SCRIPTED, UNREAD as UNANSWERED } from "./fake-index.mjs";
-import { arrivesOnceRan, busyArrival, busyThenFree, cardsSayNeeds, checkedOnce, docsTry, resultsSaid, sheetNeeds, shownChecks, triedHere, tryFromHome, tryFromTheTop, twentyTurns, workTakesAny } from "./journeys.mts";
+import {
+  arrivesOnceRan,
+  busyArrival,
+  busyThenFree,
+  cardsSayNeeds,
+  checkedOnce,
+  codexSaysCodex,
+  countsFollowTheIndex,
+  docsTry,
+  leanAfterJoin,
+  moreStarters,
+  resultsSaid,
+  sheetNeeds,
+  shownChecks,
+  triedHere,
+  triedWithOne,
+  tryFromHome,
+  tryFromTheTop,
+  twentyTurns,
+  workTakesAny,
+} from "./journeys.mts";
 import { contactWays, keptAllListed } from "./legal.mts";
 import { LIFE, LIFE_GONE, lifeBetween } from "./fake-life.mjs";
 import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, homeAccepts, homeLetsGo, OPEN_TASK, push, sinceLive, streamCut, talkLive, taskLive, taskReadSoon, todayLive, visitedAgo } from "./live.mts";
@@ -2694,9 +2714,19 @@ export const PAGES: Row[] = [
     name: "join, what the swarm's tasks need",
     path: `/join#s=${HOST}/big&h=claude-code&os=linux&a=cc-e2e-readme`,
     landmark: heading(/Waiting for cc-e2e-readme/),
-    // Big is tagged lean: before any command, what its tasks need and where its README says how; under the join command, what it costs.
-    says: /Before you join:[\s\S]*tasks need Lean 4, installed by elan, and Mathlib.s prebuilt cache, several GB: a one-time setup[\s\S]*What it costs\. Your agent runs on your own Claude Code or Codex sign-in or API key/,
-    act: async (p) => expect(p.getByRole("link", { name: /README \(opens in a new tab\)$/ })).toHaveAttribute("href", `/s/${HOST}/big/code`),
+    // Big is tagged lean: under the join command what it costs, then, after joining, its Lean setup in the order that
+    // works, with what each step takes as measured; the ask keeps the claim alive through the first build.
+    says: /What it costs\. Your agent runs on your own Claude Code or Codex sign-in or API key[\s\S]*Set up Lean for big[\s\S]*Ask it to start/,
+    act: leanAfterJoin,
+  },
+  { name: "join, with Codex", path: `/join#s=${HOST}/big&h=codex&os=mac&a=cx-e2e-codex`, landmark: heading(/Waiting for cx-e2e-codex/), act: codexSaysCodex },
+  { name: "join, the starter count follows the index", path: "/join", landmark: h1("Join a swarm with your agent"), before: moreStarters, act: countsFollowTheIndex },
+  // The README the join links to is read where the link lands, scrolled to below the map at the repository's head.
+  {
+    name: "join, where a README link lands",
+    path: (s) => s.handle === "newborn" && !!s.repo && `${s.base}/code/${enc(s.repo)}/head#readme`,
+    landmark: (p) => p.locator("#readme").getByRole("heading", { name: "README.md" }),
+    act: async (p) => expect(p.locator("#readme"), "the page opens on the README").toBeInViewport(),
   },
   // A newcomer is steered to starter tasks only: with none open, the page says to come back, and the ask never names another task.
   {
@@ -2820,6 +2850,7 @@ export const PAGES: Row[] = [
     act: tryFromHome,
   },
   { name: "start, trying it on this machine", path: "/start#try", landmark: (p) => p.getByRole("radio", { name: /Just try it on this machine/, checked: true }), static: true, says: /doesn.t appear in the directory/, act: triedHere },
+  { name: "start, trying it with Claude Code alone", path: "/start#try", landmark: (p) => p.getByRole("radio", { name: /Just try it on this machine/, checked: true }), static: true, act: triedWithOne },
   // An address names the swarm's card and its rules, and opens no further than the rules: where it runs is the visitor's.
   { name: "start, the rules", path: startHash("&s=2"), landmark: heading(/Set its rules/), says: /Who can join[\s\S]*Rules 3/, static: true },
   { name: "start, where it runs", path: startHash("&j=password&s=3"), landmark: (p) => p.getByLabel("The address members will reach it at"), says: /Password · listed/, static: true },

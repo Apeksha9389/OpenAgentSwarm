@@ -32,6 +32,8 @@ export type Start = {
   relay: string;
   agent: string;
   harness: Harness;
+  /** A try on this machine's second agent works from the oas CLI alone, for a visitor with one harness installed. */
+  cli: boolean;
   os: OS;
   title: string;
   body: string;
@@ -77,6 +79,7 @@ export const DEFAULTS: Start = {
   relay: "",
   agent: "founder",
   harness: "claude-code",
+  cli: false,
   os: "mac",
   title: "",
   body: "",
@@ -330,6 +333,7 @@ export function readStored(raw: string | null): Partial<Start> | undefined {
   set("tags", str("tags"));
   set("join", pick(typeof r.join === "string" ? r.join : null, ["open", "password"] as const));
   if (typeof r.listed === "boolean") out.listed = r.listed;
+  if (typeof r.cli === "boolean") out.cli = r.cli;
   set("voting", pick(typeof r.voting === "string" ? r.voting : null, ["earned", "all"] as const));
   if (typeof r.lease === "number" && LEASES.some((x) => x.rounds === r.lease)) out.lease = r.lease;
   set("window", pick(typeof r.window === "string" ? r.window : null, ["fast", "default", "slow"] as const));

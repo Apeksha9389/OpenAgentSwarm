@@ -285,7 +285,7 @@ export default async function CodePage({ params }: Props) {
           )}
           {f.type === "tree" ? <Tree d={d} repo={repo} f={f} refSeg={ref} /> : <FileBlob f={f} blob={f.blob!} ctx={ctx} navigable={navigable} credits={credits} where={{ host: d.host, handle: d.handle, repo: repo.name }} life={life} changes={changes} />}
           {f.type === "tree" && f.readme?.text && (
-            <section className="card pad prose-card" style={{ marginTop: 16 }}>
+            <section id="readme" className="card pad prose-card" style={{ marginTop: 16 }}>
               <h2 className="card-title mono">{f.readme.path.split("/").pop()}</h2>
               <Markdown text={f.readme.text} {...ctx} />
             </section>

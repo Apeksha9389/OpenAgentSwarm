@@ -5,7 +5,7 @@ import { JoinFlow } from "@/components/join/JoinFlow";
 import { PreRelease } from "@/components/PreRelease";
 import { getSwarm, getSwarms } from "@/lib/api";
 import { shownAcross } from "@/lib/standing";
-import { joinSwarm } from "@/lib/join";
+import { joinSwarm, leanTagged } from "@/lib/join";
 import type { Summary } from "@/lib/types";
 import { crumbs, JsonLd } from "@/lib/jsonld";
 import { pageMeta } from "@/lib/seo";
@@ -33,8 +33,9 @@ function joinable(list: Summary[]): Summary[] {
 export default async function Join() {
   const list = await getSwarms();
   const open = list.ok ? joinable(list.data) : [];
-  // The first few with starter tasks are read whole, so their cards can name the tasks a newcomer would take.
-  const details = await Promise.all(open.slice(0, 4).map((x) => (x.tasks.starter_open > 0 ? getSwarm(x.host, x.handle) : undefined)));
+  // The first few with starter tasks are read whole, so their cards can name the tasks a newcomer would take, and a Lean
+  // swarm's, so its setup names the repository a member clones.
+  const details = await Promise.all(open.slice(0, 4).map((x) => (x.tasks.starter_open > 0 || leanTagged(x.tags) ? getSwarm(x.host, x.handle) : undefined)));
   const password = list.ok ? list.data.filter((x) => x.join !== "open").map((x) => joinSwarm(x)) : [];
   const swarms = open.map((x, i) => {
     const d = details[i];

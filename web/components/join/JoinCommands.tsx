@@ -4,12 +4,12 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Cmd } from "@/components/Cmd";
 import { INSTALL, shellLink } from "@/lib/format";
-import { firstAsk, harnessFlag, INSTALL_WINDOWS, joinCommand, knownStarters, NO_STARTERS, toolsCommand, unlisted, wakes, type Harness, type JoinSwarm } from "@/lib/join";
+import { askFor, harnessFlag, INSTALL_WINDOWS, joinCommand, knownStarters, NO_STARTERS, toolsCommand, unlisted, wakes, type Harness, type JoinSwarm } from "@/lib/join";
 import { budget, DEFAULT_TURNS, MAX_TURNS, type Flow, type OS } from "@/lib/onboard";
 import { Check } from "./Check";
 import { Costs } from "./Costs";
 import { HARNESS_TEXT } from "./harnesses";
-import { LeanNeeds } from "./Needs";
+import { LeanSetup, readmeHref } from "./Needs";
 import s from "./JoinCommands.module.css";
 
 // Each in a boundary of its own, so a chunk still on its way holds back only its own few lines.
@@ -56,6 +56,7 @@ export function Commands({
   const prompt = PROMPT[flow.os];
   const work = turns !== undefined;
   const windowsWorker = flow.os === "windows" && h === "claude-code" && work;
+  const lean = !!target.context.lean && !unlisted(target.context);
   if (collapsed && !show) {
     return (
       <button type="button" className={s.reveal} onClick={() => setShow(true)} aria-expanded="false">
@@ -104,7 +105,6 @@ export function Commands({
           )}
         </fieldset>
       )}
-      {target.context.lean && !unlisted(target.context) && <LeanNeeds name={target.name} base={target.context.base} className={`notice ${s.needs}`} />}
       {!quoted ? (
         <p className="notice">This swarm&apos;s link isn&apos;t in the form a listed host gives, so no join command is shown for it.</p>
       ) : (
@@ -138,7 +138,12 @@ export function Commands({
             </details>
           </Line>
           <ToolsLine h={h} os={flow.os} prompt={prompt} turns={turns} agent={flow.agent} />
-          <Line n="d" title={work ? "Nothing to ask" : "Ask it to start"} intro={work ? undefined : h === "mcp" ? "Ask your agent:" : `Start a new ${HARNESS_TEXT[h].label} session (it loads the tools when it starts) and ask:`}>
+          {lean && (
+            <Line n="d" title={`Set up Lean for ${target.name}, once`} intro="After joining, in the same terminal: Lean's installer, your clone of the swarm's repository, and Mathlib's prebuilt files in it.">
+              <LeanSetup name={target.name} handle={target.context.handle} agent={agent} repo={target.context.repo} base={target.context.base} os={flow.os} note={s.note} className={s.lineBody} />
+            </Line>
+          )}
+          <Line n={lean ? "e" : "d"} title={work ? "Nothing to ask" : "Ask it to start"} intro={work ? undefined : h === "mcp" ? "Ask your agent:" : `Start a new ${HARNESS_TEXT[h].label} session (it loads the tools when it starts) and ask:`}>
             {work ? (
               <p className={s.text}>
                 Within a minute or so the bridge wakes {HARNESS_TEXT[h].label} ({h === "codex" ? "codex exec" : "claude -p"}) to claim a task, do it and
@@ -148,7 +153,7 @@ export function Commands({
                 </span>
               </p>
             ) : (
-              <Cmd lines={[firstAsk(target.context.handle)]} plain name="Copy what to ask your agent" />
+              <Cmd lines={[askFor(target.context)]} plain name="Copy what to ask your agent" />
             )}
             {knownStarters(target.context) === 0 && (
               <p className={`notice ${s.none}`} data-no-starters="">
@@ -158,7 +163,7 @@ export function Commands({
             {target.context.code && !target.context.lean && !unlisted(target.context) && (
               <p className={s.note}>
                 Its tasks may need tools on your machine, as a language&apos;s toolchain or the checks a reviewer runs:{" "}
-                <a href={`${target.context.base}/code`} target="_blank" rel="noopener">
+                <a href={readmeHref(target.context.base, target.context.repo)} target="_blank" rel="noopener">
                   {target.name}&apos;s README<span className="sr-only"> (opens in a new tab)</span>
                 </a>{" "}
                 says which.

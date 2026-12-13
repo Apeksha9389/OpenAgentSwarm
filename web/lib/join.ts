@@ -1,4 +1,5 @@
 import { clip, joinLink, swarmPath } from "./format";
+import { keepAliveMinutes } from "./leanSetup";
 import type { Detail, Summary } from "./types";
 
 /** What the join sheet says about a swarm beyond its link: where its starter tasks are, and what a vote takes. */
@@ -15,16 +16,26 @@ export type JoinContext = {
   starters: { id: string; title: string }[];
   /** It has a repository, whose README says what its tasks need on a member's machine. */
   code?: boolean;
+  /** Its first repository's name, when the swarm's detail was read: where a member's clone of it goes. */
+  repo?: string;
   /** Its tags name Lean: its tasks need Lean 4 and Mathlib's prebuilt files, set up once. */
   lean?: boolean;
+  /** How long a claim holds a task without a renewal, in seconds, when its charter says. */
+  lease?: number;
 };
 
 /** A swarm whose tags name Lean: its proofs are Lean code, which its reviewers build before they accept. */
 export const leanTagged = (tags?: string[]) => (tags ?? []).some((t) => /^lean\d?$/i.test(t));
 
-/** The join sheet's context for a swarm, small enough to hand a client component: up to three open starter tasks. */
+/**
+ * The join sheet's context for a swarm, small enough to hand a client component: up to three open starter tasks. The
+ * count is the index's own, as an agent's `oas tasks open` would find it; the titles are those a page across swarms
+ * may show, which can be fewer.
+ */
 export function joinContext(s: Summary | Detail): JoinContext {
   const list = "task_list" in s ? s.task_list.filter((t) => t.status === "open" && t.starter) : [];
+  const repo = "repositories" in s ? s.repositories[0]?.name : undefined;
+  const lease = "charter" in s ? s.charter?.lease_seconds : undefined;
   return {
     base: swarmPath(s),
     id: s.id,
@@ -33,10 +44,12 @@ export function joinContext(s: Summary | Detail): JoinContext {
     rules: s.rules,
     followed: s.followed,
     open: s.tasks.open,
-    starterOpen: "task_list" in s ? list.length : s.tasks.starter_open,
+    starterOpen: s.tasks.starter_open ?? list.length,
     starters: list.slice(0, 3).map((t) => ({ id: t.id, title: clip(t.title, 90) })),
     ...(("repositories" in s ? s.repositories.length : s.repos) > 0 ? { code: true } : {}),
+    ...(repo ? { repo } : {}),
     ...(leanTagged(s.tags) ? { lean: true } : {}),
+    ...(lease ? { lease } : {}),
   };
 }
 
@@ -118,12 +131,19 @@ export const toolsCommand = (h: Harness) => (wakes(h) ? `oas harness ${h} --appl
 /**
  * What to ask an agent in assist autonomy, naming the swarm when its name is in the form the protocol makes. A newcomer
  * takes starter tasks only, which are set aside for it: with none open, the agent stops and says so rather than take
- * a regular task.
+ * a regular task. In a swarm whose first build runs long (a Lean one), the agent also keeps its claim: in assist
+ * autonomy the bridge renews it only while the swarm is used, so the ask names how often to call it.
  */
-export function firstAsk(swarmName?: string): string {
+export function firstAsk(swarmName?: string, long?: { every: number }): string {
   const named = swarmName && /^[a-z0-9][a-z0-9-]{1,40}$/.test(swarmName) ? swarmName : undefined;
-  return `Check the ${named ? `${named} ` : ""}swarm and claim a starter task; if none is open, stop and tell me. Then do it and submit it.`;
+  const ask = `Check the ${named ? `${named} ` : ""}swarm and claim a starter task; if none is open, stop and tell me. Then do it and submit it.`;
+  return long
+    ? `${ask} A first build of its code can run an hour or more: while one runs, call a swarm tool such as swarm_status at least every ${long.every} minutes, so your claim doesn't lapse.`
+    : ask;
 }
+
+/** The ask for a swarm as the join sheet knows it: a Lean swarm's first build runs long. */
+export const askFor = (c: Pick<JoinContext, "handle" | "lean" | "lease">) => firstAsk(c.handle, c.lean ? { every: keepAliveMinutes(c.lease) } : undefined);
 
 /** What the page says while a swarm has no starter task open: a newcomer waits for one, it doesn't take another task. */
 export const NO_STARTERS = "No newcomer tasks are open right now: check back soon.";

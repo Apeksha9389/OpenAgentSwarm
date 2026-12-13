@@ -241,6 +241,16 @@
   font-family: var(--font-mono);
 }
 
+.note a {
+  color: var(--amber-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.note code {
+  overflow-wrap: anywhere;
+}
+
 .peek > summary {
   cursor: pointer;
   width: fit-content;
@@ -312,18 +322,7 @@
   }
 }
 
-/* What a Lean swarm's tasks need, said before any command, and what joining costs, under the join command. */
-.needs {
-  margin: 0;
-  font-size: 14px;
-}
-
-.needs a {
-  color: var(--amber-2);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
+/* What joining costs, under the join command. */
 .costs {
   font-size: 13.5px;
   color: var(--text-2);
