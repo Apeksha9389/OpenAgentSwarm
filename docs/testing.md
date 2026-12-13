@@ -681,6 +681,46 @@ copy of the code (64 MB for a swarm), the code views' names (32 MiB), the tasks 
 replica. Its peak is about twice that, as Go's collector lets the heap grow to between collections, so
 `oas index serve --memory-limit auto` holds the heap within 80% of the unit's `MemoryMax`.
 
+## The index's heavy reads (2026-12-13)
+
+Ahead of a public launch, the reads the site and the crawlers behind it make most of a big swarm were measured as its
+memory was: an index built from main and one from the change that memoizes and gzips them each followed erdos from a
+copy of the same data folder (37,000 log entries, 1,456 tasks, 4,737 files, 7 members), two cores each
+(`GOMAXPROCS=2`), and once its owners count was done each route was read 320 times, 16 at a time, taking gzip as
+browsers and the site's fetches do. CPU is the index's own over the reads, `ps` before and after, a read's share.
+
+| Read, 16 at a time | main: p50, p95 | memoized: p50, p95 | Sent: main, memoized | CPU a read |
+| --- | --- | --- | --- | --- |
+| A swarm by its address (`/v1/lookup`) | 483 ms, 843 ms | 1.6 ms, 2.8 ms | 1.57 MB, 477 kB | 63 ms, 0.2 ms |
+| Its view by id (`/v1/swarms/{id}`) | 516 ms, 824 ms | 0.8 ms, 1.7 ms | 1.57 MB, 477 kB | 65 ms, 0.1 ms |
+| Its timeline | 38 ms, 114 ms | 0.5 ms, 1.1 ms | 935 kB, 162 kB | 5.6 ms, 0.1 ms |
+| The repository's map | 30 ms, 55 ms | 0.5 ms, 1.1 ms | 782 kB, 81 kB | 4.0 ms, 0.1 ms |
+| The busiest member's holdings | 44 ms, 152 ms | 0.5 ms, 1.7 ms | 14.8 kB, 2.6 kB | 7.7 ms, 0.2 ms |
+| Every member's holdings, once each, one at a time | 4.7 ms | 4.0 ms | 10.7 kB, 1.7 kB | 11 ms, 8.6 ms |
+
+The heap in use peaked at 283 MB on main and 193 MB memoized over those reads, RSS at 345 MB and 277 MB. A reader that
+doesn't take gzip is sent the same JSON as before, in 0.4 to 2.8 ms at the median. The first read of each after a
+start, before anything is kept, took as long on both: 227 to 239 ms for the swarm's view, which copies the replica's
+state.
+
+Production measured a member's holdings at 7.9 s cold and 4.5 s warm right after a rollout (from a laptop on venue
+Wi-Fi, where `/v1/agents`, which reads nothing heavy, took 1.1 s). Here they cost 4 to 7 ms and 9 MB a read: neither
+the owners count, which runs in the background, nor the walk of the code index's declarations, nor each file's sum
+takes seconds. A read waited instead: up to 1.5 s for the code index whenever it was reading a newer head, as it is
+after a start and after each accepted change; for one of the eight slots the searches and code views share, which a
+search holds for seconds under a crawl; and on up to five copies of the replica's state (45 MB of allocations each,
+under the bridge's lock) when the log moved between the calls that take one. With 16 searches at a time holding those
+slots while the owners count ran, each member's holdings read in turn every quarter second took 4 ms at the median on
+both, but 416 ms at p95 and 889 ms at most on main, against 125 ms and 299 ms memoized; the waits grow with how long a
+search takes, seconds on production's cores under a heavier crawl.
+
+| Fault | Fix and test |
+| --- | --- |
+| Every read of a swarm's view, timeline, map or a member's holdings built its answer afresh: 63 ms of CPU and 19 MB for erdos's view, 16 at once taking two cores to half a second each | each answer is kept as the bytes it sends, gzipped too, built once per change of the replica's state, the log the index scanned, its catalog entry and recent commits, the commit a map is of, and the owners count and code index behind holdings; readers who miss together share one build; a view, whose weekly counts and pauses follow the clock, is kept five seconds at most (`TestMemoBuildsOncePerChange`, `TestMemoCoalescesMisses`, `TestMemoKeepsAnAnswerFreshAtMost`) |
+| Answers kept would add to what the index holds, more with each swarm and member read | they live in the code views' cache, whose 64 MiB bound counts it with their own answers, least recently read out first, one answer 16 MiB at most; reads of swarms, members, repositories and commits the index doesn't have keep nothing (`TestMemoCountsWithinTheCodeCachesBound`) |
+| Holdings waited up to 1.5 s for a newer reading of the code, and for a slot behind the searches | they read the code index as it stands, saying counting until the new reading is done, and add up in one of two slots of their own |
+| Every answer went out as JSON, 1.6 MB for erdos's view | a JSON answer of 1 KiB or more is gzipped for a reader whose Accept-Encoding takes gzip, with its gzipped length, and every JSON answer says Vary: Accept-Encoding (`TestAcceptsGzip`, `TestCompressedAnswers`, `TestHostileAcceptEncoding`, `FuzzIndexHTTP`) |
+
 ## Running the load and chaos driver
 
 `oas-load` joins `--members` scripted members to an open swarm. Each gets its own key, workspace and in-process
