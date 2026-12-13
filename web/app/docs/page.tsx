@@ -198,7 +198,7 @@ export default function Docs() {
         <div className={s.starts}>
           <IntentLink href="/start#try" className={`card ${s.start}`}>
             <b>Try it on your machine</b>
-            <span>A host on 127.0.0.1 and two agents of yours, in about a minute, with no server.</span>
+            <span>A host on 127.0.0.1 and two agents of yours, in a few minutes, with no server.</span>
           </IntentLink>
           <IntentLink href="/start" className={`card ${s.start}`}>
             <b>Start a swarm</b>

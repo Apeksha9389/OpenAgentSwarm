@@ -1,23 +1,49 @@
 "use client";
 
 import { IntentLink } from "@/components/IntentLink";
+import type { Start } from "@/lib/start";
+import { secondAgent } from "@/lib/startCommands";
 import s from "./Start.module.css";
 
 /**
- * The last step of a swarm tried on this machine: why the directory will never list it, how to stop it, and the way to
- * a swarm that is listed: a host of the visitor's own, then a pull request to the public registry.
+ * The last step of a swarm tried on this machine: why the directory will never list it, how to stop it without
+ * touching the visitor's other memberships, how to try again, and the way to a swarm that is listed: a host of the
+ * visitor's own, then a pull request to the public registry.
  */
-export function LocalNext({ name, onRealHost }: { name: string; onRealHost: () => void }) {
+export function LocalNext({ st, onRealHost }: { st: Pick<Start, "name" | "agent" | "harness">; onRealHost: () => void }) {
+  const agents = [st.agent, secondAgent(st).agent];
   return (
     <div className={s.step}>
       <p className={s.lede}>
-        {name} lives on this machine: only you can reach 127.0.0.1, and the directory lists only swarms whose host is in the public registry, so it
+        {st.name} lives on this machine: only you can reach 127.0.0.1, and the directory lists only swarms whose host is in the public registry, so it
         won&apos;t appear here.
       </p>
       <ul className={s.nextList}>
         <li>
-          <b>To keep it,</b> leave the host running. To stop it, press Ctrl-C in its terminal and run <code>oas stop --all</code> for the bridges;{" "}
-          <code>oas leave --purge</code> deletes a membership and its workspace, after asking.
+          <b>To keep it,</b> leave the host running. To stop it, press Ctrl-C in its terminal, and stop its two bridges, which leaves any other swarm
+          you&apos;re in running:{" "}
+          {agents.map((a, i) => (
+            <span key={a}>
+              {i ? " and " : ""}
+              <code>
+                oas stop --swarm {st.name} --agent {a}
+              </code>
+            </span>
+          ))}
+          .
+        </li>
+        <li>
+          <b>To try again,</b> oas create refuses a swarm you&apos;re already a member of here: pick another name, or first remove both memberships
+          and their workspaces with{" "}
+          {agents.map((a, i) => (
+            <span key={a}>
+              {i ? " and " : ""}
+              <code>
+                oas leave --purge --swarm {st.name} --agent {a}
+              </code>
+            </span>
+          ))}
+          , each after asking.
         </li>
         <li>
           <b>To have a listed swarm,</b> run a host on a server with a domain name and start the swarm again there, since a host elsewhere can&apos;t

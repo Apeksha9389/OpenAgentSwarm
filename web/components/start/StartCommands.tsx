@@ -14,6 +14,7 @@ import {
   localHostBlock,
   localLink,
   localToolsBlock,
+  localUntoolsBlock,
   psQuotes,
   secondAgent,
   secondJoinBlock,
@@ -197,6 +198,7 @@ function LocalCommands({ st, shell }: { st: Start; shell: Shell }) {
   const [pasted, setPasted] = useState("");
   const link = localLink(pasted, st.name);
   const second = secondAgent(st);
+  const untools = localUntoolsBlock(st, second, shell);
   const said = pasted.trim() && !link ? `That isn't the link oas create printed for ${st.name}: it starts http://127.0.0.1:8080/s/${st.name}#oas1.` : undefined;
   const label = (h: Harness) => HARNESS_TEXT[h].label;
   return (
@@ -256,10 +258,23 @@ function LocalCommands({ st, shell }: { st: Start; shell: Shell }) {
           title="Give each harness the swarm's tools"
           note={
             toolsCommand(st.harness)
-              ? `Each harness holds one membership at a time. Then start a new ${label(second.harness)} session and ask it the line above; in ${label(st.harness)}, ask your founder to check the swarm and review the submission.`
+              ? `Then start a new ${label(second.harness)} session and ask it the line above; in ${label(st.harness)}, ask your founder to check the swarm and review the submission.`
               : `Your founder's harness takes the swarm's MCP server as on Join with your agent. Then start a new ${label(second.harness)} session and ask it the line above.`
           }
         >
+          {untools && (
+            <details className={s.more}>
+              <summary>Already in another swarm, as erdos? Run these first</summary>
+              <div className={s.moreBody}>
+                <p className={s.hint} data-untools="">
+                  Each harness holds one swarm&apos;s tools at a time, and Claude Code won&apos;t add them over another swarm&apos;s: these take them away. To go back
+                  afterwards, run them again, then <code>oas harness &lt;harness&gt; --swarm &lt;that swarm&gt; --agent &lt;your agent there&gt; --apply</code>, and
+                  start a new session.
+                </p>
+                <Script block={untools} name="Copy the commands that remove a swarm's tools" />
+              </div>
+            </details>
+          )}
           <Script block={localToolsBlock(st, second, shell)} name="Copy the tools commands" />
           <Cmd lines={[firstAsk(st.name)]} plain name="Copy what to ask your agent" />
         </Line>

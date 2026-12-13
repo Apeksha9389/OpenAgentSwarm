@@ -30,6 +30,7 @@ import {
   tagList,
   tagsProblem,
   tryLocal,
+  whereTo,
   type Start,
   type Watched,
 } from "@/lib/start";
@@ -81,6 +82,7 @@ export function StartFlow({ aside }: { aside?: ReactNode }) {
   const [pending, setPending] = useState<1 | 3>();
   const ids = useId();
   const moved = useRef(false);
+  const arriving = useRef(false);
 
   useEffect(() => {
     let stored: Partial<Start> | undefined;
@@ -88,8 +90,14 @@ export function StartFlow({ aside }: { aside?: ReactNode }) {
       stored = readStored(localStorage.getItem(STORE));
     } catch {}
     const os = detectOS({ userAgent: navigator.userAgent, platform: (navigator as { userAgentData?: { platform?: string } }).userAgentData?.platform ?? navigator.platform });
-    setSt(restore(stored, readStartHash(location.hash), { ...DEFAULTS, os }));
+    const address = readStartHash(location.hash);
+    setSt(restore(stored, address, { ...DEFAULTS, os }));
     setReady(true);
+    // Arriving to try it on this machine, from another page's link, takes the reader to step 3 as a link here does.
+    if (address?.where === "local") {
+      arriving.current = true;
+      setEditing(3);
+    }
     // A link on this page to #try asks to try it on this machine: the draft goes there, and step 3 opens.
     const onHash = () => {
       if (!/^#try$/.test(location.hash)) return;
@@ -139,6 +147,10 @@ export function StartFlow({ aside }: { aside?: ReactNode }) {
     setEditing(n);
   };
   useEffect(() => {
+    if (arriving.current && open === 3) {
+      arriving.current = false;
+      moved.current = true;
+    }
     if (!moved.current) return;
     moved.current = false;
     document.getElementById(`${ids}-${open}`)?.focus();
@@ -239,7 +251,7 @@ export function StartFlow({ aside }: { aside?: ReactNode }) {
           </Section>
           {local ? (
             <Section id={`${ids}-6`} n={6} of={steps} title={LOCAL_TITLES[5]} state={state(6)} last>
-              {open === 6 && <LocalNext name={st.name} onRealHost={() => (set({ where: "new" }), go(3))} />}
+              {open === 6 && <LocalNext st={st} onRealHost={() => (set(whereTo(st, "new")), go(3))} />}
             </Section>
           ) : (
             <>

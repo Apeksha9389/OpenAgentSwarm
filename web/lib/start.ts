@@ -374,11 +374,19 @@ export function restore(stored: Partial<Start> | undefined, address: Partial<Sta
   return address?.where === "local" ? tryLocal(out) : out;
 }
 
-/** A draft tried on this machine: an empty one starts from the example, and it opens where it runs, at the latest. */
+/**
+ * A draft tried on this machine: an empty one starts from the example, and it opens where it runs. The steps after that
+ * are the try's own, so a draft that had gone further, for a server or an earlier try, goes through them again: its
+ * commands are never passed by.
+ */
 export function tryLocal(s: Start): Start {
   const fresh = !s.name && !s.goal;
-  return { ...s, ...(fresh ? TRY_EXAMPLE : {}), where: "local", step: Math.max(s.step, 3) };
+  return { ...s, ...(fresh ? TRY_EXAMPLE : {}), where: "local", step: 3 };
 }
+
+/** A new choice of where it runs: between this machine and a server the commands and checks differ, so the draft goes
+ * on from step 3 again. */
+export const whereTo = (s: Pick<Start, "where">, where: Where): Partial<Start> => ((s.where === "local") === (where === "local") ? { where } : { where, step: 3 });
 
 /** A new draft for another swarm, keeping where the visitor's swarms run and who founds them. */
 export const another = (s: Start): Start => ({

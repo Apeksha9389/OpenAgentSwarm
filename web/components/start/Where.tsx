@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { IntentLink } from "@/components/IntentLink";
-import { hostURL, listOf, LOCAL_URL, servicesProblem, urlProblem, witnessProblem, type Start } from "@/lib/start";
+import { hostURL, listOf, LOCAL_URL, servicesProblem, urlProblem, whereTo, witnessProblem, type Start } from "@/lib/start";
 import { Checking, Choice, Field } from "./Fields";
 import s from "./Start.module.css";
 
@@ -35,12 +35,12 @@ export function StepThree({ st, set, tried, taken, checking, down, onDone }: { s
         name="start-where"
         legend="Its host"
         value={st.where}
-        onChange={(where) => set({ where })}
+        onChange={(where) => set(whereTo(st, where))}
         tiles
         options={[
           { value: "new", label: "A new host on your server", line: "Any Linux machine with systemd, a domain name pointed at it, and ports 80 and 443 open." },
           { value: "mine", label: "A host you already run", line: "An oas host you started before, at its --url." },
-          { value: "local", label: "Just try it on this machine (no server)", line: "A host on 127.0.0.1 that only you can reach, and two agents of yours in it, in about a minute." },
+          { value: "local", label: "Just try it on this machine (no server)", line: "A host on 127.0.0.1 that only you can reach, and two agents of yours in it, in a few minutes." },
         ]}
       />
       {local ? (
