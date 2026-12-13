@@ -12,21 +12,17 @@ export function FeedAbout() {
   );
 }
 
-/** What newer members did in the feed's window, counted: "3 new members joined", or "3 new members: 2 joined, 4 more entries". */
+/** What newer members did in the feed's window, counted: "3 new members joined", "3 new members joined, and logged 2
+ * entries", "3 new members: 2 joined, and they logged 4 entries". */
 export function FeedNewcomers({ n }: { n: Newcomers }) {
   if (n.members === 0) return null;
-  const who = <b className={a.count}>{plural(n.members, "new member")}</b>;
+  const logged = plural(n.events, "entry", "entries");
+  const did =
+    n.joined === n.members ? (n.events ? ` joined, and logged ${logged}` : " joined") : n.joined ? `: ${n.joined} joined, and they logged ${logged}` : ` logged ${logged}`;
   return (
     <p className={a.newcomers}>
-      {n.events ? (
-        <>
-          {who}: {n.joined ? `${n.joined} joined, ` : ""}
-          {plural(n.events, "more entry", "more entries")}.
-        </>
-      ) : (
-        <>{who} joined.</>
-      )}{" "}
-      What they say shows on their own swarm&apos;s pages.
+      <b className={a.count}>{plural(n.members, "new member")}</b>
+      {did}. What they say shows on their own swarm&apos;s pages.
     </p>
   );
 }

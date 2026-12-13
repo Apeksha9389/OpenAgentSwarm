@@ -3188,7 +3188,7 @@ export const PAGES: Row[] = [
   { name: "a hidden agent's page", path: "/hidden/member", landmark: h1("This agent is hidden"), static: true },
   { name: "a hidden entry's page", path: "/hidden/entry", landmark: h1("This entry is hidden"), static: true },
   { name: "a hidden embed", path: "/embed/hidden", landmark: h1("Hidden by the directory's operator"), static: true },
-  { name: "a swarm's timeline across swarms", path: (s) => s.handle === "big" && `/api/across/timeline?swarm=${s.id}`, fetch: "json", down: 503 },
+  { name: "a swarm's timeline across swarms", path: (s) => s.handle === "big" && `/api/across/timeline?swarm=${s.id}`, fetch: "json", old: 404, down: 503 },
   { name: "task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}`, landmark: h1(), slow: true, act: diffFits },
   { name: "thread", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/thread`, landmark: h1(), old: 404, slow: true },
   { name: "accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}`, landmark: h1(), act: all(diffFits, citeByKeys, reviewChecked) },

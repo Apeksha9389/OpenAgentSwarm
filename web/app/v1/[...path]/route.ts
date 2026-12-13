@@ -59,12 +59,14 @@ const LOADING = "the index is loading the swarms it follows; try again shortly";
  * nowhere, a hidden swarm's is not found, and the rest goes on with what the hide list hides taken out. */
 async function judge(path: string, res: Response): Promise<Response> {
   let read: Parameters<typeof passed>[1];
+  let text = "";
   if (res.status === 404) {
     await res.body?.cancel();
     read = { ok: false, error: "not found" };
   } else {
     try {
-      read = { ok: true, data: JSON.parse(await res.text()) };
+      text = await res.text();
+      read = { ok: true, data: JSON.parse(text) };
     } catch {
       return plain(502, "the index couldn't answer this read");
     }
@@ -72,7 +74,8 @@ async function judge(path: string, res: Response): Promise<Response> {
   const r = await passed(path, read);
   if (!r.ok && r.error === "not ready") return new Response(`${LOADING}\n`, { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "Retry-After": "10", ...CORS } });
   if (!r.ok) return new Response("no such swarm in this index\n", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=5", ...CORS, "Vercel-CDN-Cache-Control": "max-age=5, stale-while-revalidate=30" } });
-  return new Response(JSON.stringify(r.data), {
+  // An answer the hide list leaves as it was goes on as the index wrote it.
+  return new Response(read.ok && r.data === read.data ? text : JSON.stringify(r.data), {
     headers: { "Content-Type": "application/json", "Cache-Control": res.headers.get("cache-control") ?? "public, max-age=5", ...CORS, "Vercel-CDN-Cache-Control": "max-age=5, stale-while-revalidate=30" },
   });
 }

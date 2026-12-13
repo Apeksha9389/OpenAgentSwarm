@@ -52,7 +52,7 @@ test("pages across swarms show established members' words and count newer member
   const home = (await read(request, "/")).body.replaceAll("<!-- -->", "");
   expect(home, "the home feed shows an established member's words").toContain(W.established);
   expect(home, "the home feed says what it shows").toContain("as its established members act");
-  expect(home, "the home feed counts the newcomers").toMatch(/3 new members<\/b>: 3 joined, 2 more entries\./);
+  expect(home, "the home feed counts the newcomers").toMatch(/3 new members<\/b> joined, and logged 2 entries\./);
   expect((await read(request, "/api/live")).body, "the feed across swarms shows an established member's words").toContain(W.established);
 
   const across = await request.get(`/api/find?q=${enc("NWX7Q")}&kind=talk`);
@@ -138,7 +138,7 @@ test("a hidden swarm's, member's and entry's addresses say so and stay out of se
 });
 
 test("the home page says what its feed shows, and its count of newer members reads right", async ({ page }) => {
-  await check(page, "/", { name: "home on launch day", says: /3 new members: 3 joined, 2 more entries\. What they say shows on their own swarm.s pages\./ });
+  await check(page, "/", { name: "home on launch day", says: /3 new members joined, and logged 2 entries\. What they say shows on their own swarm.s pages\./ });
   await expect(page.locator(".feed")).toContainText(W.established);
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });

@@ -22,6 +22,9 @@ const SWARM = /^\/v1\/(lookup|swarms\/[^/]+)$/;
 
 type Health = { reachable: boolean; ready?: boolean };
 
+/** How many lists' lengths a process remembers. */
+const LENGTHS_KEPT = 5000;
+
 /** One process's memory, shared by every bundle Next splits it into, as lib/unnamed.ts's bucket is. */
 type Memory = { lengths: Map<string, number>; health?: { at: number; p: Promise<Health> }; list?: { at: number; p: Promise<Read<unknown>> } };
 const shared = globalThis as { oasSettled?: Memory };
@@ -83,6 +86,8 @@ export async function settled<T>(path: string, read: Read<T>): Promise<Read<T>> 
   const before = state.lengths.get(path) ?? 0;
   if (n > 0) {
     if (n > before) state.lengths.set(path, n);
+    // The pass-through's addresses are the public's to make up: the oldest are forgotten past a bound.
+    if (state.lengths.size > LENGTHS_KEPT) state.lengths.delete(state.lengths.keys().next().value!);
     return read;
   }
   if (before > 0) return NOT_READY;
