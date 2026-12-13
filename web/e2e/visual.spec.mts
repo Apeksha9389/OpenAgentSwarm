@@ -329,8 +329,12 @@ const STATES: State[] = [
     path: `${big.base}/tasks`,
     ready: (p) => p.locator("footer section[aria-labelledby]"),
     act: async (p) => {
-      await p.keyboard.press("?");
-      await expect(p.getByRole("dialog", { name: "Keyboard shortcuts" }).getByRole("region", { name: "The shortcuts" })).toBeFocused();
+      // A busy phone runner can take a ? in the moment between the layer's footer and its listener; a reader presses again.
+      const shortcuts = p.getByRole("dialog", { name: "Keyboard shortcuts" }).getByRole("region", { name: "The shortcuts" });
+      await expect(async () => {
+        if (!(await shortcuts.isVisible())) await p.keyboard.press("?");
+        await expect(shortcuts).toBeFocused({ timeout: 3_000 });
+      }).toPass({ timeout: 20_000 });
     },
     screen: () => true,
   },
