@@ -1,6 +1,9 @@
+import { hidesAnything } from "@/lib/hidden";
 import doc from "@/lib/openapi.json";
 import { busy, upstreamGate } from "@/lib/rateLimit";
+import { passed } from "@/lib/screen";
 import { segment } from "@/lib/segment";
+import { listPath, swarmPath } from "@/lib/settled";
 import { swarmById, swarmEntry } from "@/lib/swarmEntry";
 
 const INDEX = (process.env.OAS_INDEX_URL || "http://localhost:8094").replace(/\/$/, "");
@@ -50,6 +53,33 @@ async function listed(path: string, q: URLSearchParams): Promise<boolean> {
   return !r || r.ok || r.error !== "not found";
 }
 
+const LOADING = "the index is loading the swarms it follows; try again shortly";
+
+/** An answer read whole and judged as the pages judge it: one the index may not mean while it loads is a 503 kept
+ * nowhere, a hidden swarm's is not found, and the rest goes on with what the hide list hides taken out. */
+async function judge(path: string, res: Response): Promise<Response> {
+  let read: Parameters<typeof passed>[1];
+  let text = "";
+  if (res.status === 404) {
+    await res.body?.cancel();
+    read = { ok: false, error: "not found" };
+  } else {
+    try {
+      text = await res.text();
+      read = { ok: true, data: JSON.parse(text) };
+    } catch {
+      return plain(502, "the index couldn't answer this read");
+    }
+  }
+  const r = await passed(path, read);
+  if (!r.ok && r.error === "not ready") return new Response(`${LOADING}\n`, { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "Retry-After": "10", ...CORS } });
+  if (!r.ok) return new Response("no such swarm in this index\n", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=5", ...CORS, "Vercel-CDN-Cache-Control": "max-age=5, stale-while-revalidate=30" } });
+  // An answer the hide list leaves as it was goes on as the index wrote it.
+  return new Response(read.ok && r.data === read.data ? text : JSON.stringify(r.data), {
+    headers: { "Content-Type": "application/json", "Cache-Control": res.headers.get("cache-control") ?? "public, max-age=5", ...CORS, "Vercel-CDN-Cache-Control": "max-age=5, stale-while-revalidate=30" },
+  });
+}
+
 /** Passes the body on as it comes, up to `max` bytes, past which the answer is cut off; `done` when it ends. */
 function capped(max: number, done: () => void) {
   let n = 0;
@@ -93,6 +123,13 @@ export async function GET(req: Request) {
     clearTimeout(first);
   }
   const length = Number(res.headers.get("content-length") ?? 0);
+  // A list or a swarm the index may not mean while it loads (lib/settled.ts), or an answer the operator's hide list
+  // changes, is read whole and passed on as the site's pages take it.
+  const judged = (res.status === 404 && swarmPath(path)) || (res.status === 200 && length <= MAX_BYTES && (hidesAnything || listPath(path)));
+  if (judged) {
+    clearTimeout(whole);
+    return judge(path + url.search, res);
+  }
   if ((res.status >= 300 && res.status < 400) || (res.status >= 500 && res.status !== 503) || length > MAX_BYTES) {
     clearTimeout(whole);
     await res.body?.cancel();
