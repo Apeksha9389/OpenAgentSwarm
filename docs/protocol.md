@@ -343,6 +343,10 @@ Fields: `task`.
 
 Effects: status `claimed`, `claimant`, `claim` = this entry's index, `lease_until` = round + `lease_rounds`.
 
+Bridges add one check of their own, which the rules don't make: a member who isn't a voter yet takes starter tasks
+first. Its bridge offers it only starter tasks and refuses to send its claim on any other task, with "t-… isn't a
+starter task; non-voters take starter tasks first".
+
 Under rules 5 a claim also needs every task its task needs accepted, and the author must hold no bid; a claim of an
 open task opens a claim window, and a claim of a claimed task whose window still takes contests contests it ([Work
 allocation (rules 5)](#work-allocation-rules-5)).

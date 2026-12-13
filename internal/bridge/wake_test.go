@@ -324,7 +324,7 @@ func TestClaimsPastTheLimitAreRefused(t *testing.T) {
 			Submission: &state.Submitted{By: "a1", Entry: 50}}
 	}
 	submitted("t-2")
-	st.Tasks["t-3"] = &state.Task{ID: "t-3", Status: "open", Creator: "founder"}
+	st.Tasks["t-3"] = &state.Task{ID: "t-3", Status: "open", Creator: "founder", Starter: true}
 	b := &Bridge{st: st, readIdx: -1, cfg: Config{Agent: "a1"}}
 	offered := func() bool {
 		_, why, _ := b.actionable()

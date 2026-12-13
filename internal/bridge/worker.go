@@ -193,21 +193,38 @@ func (b *Bridge) reviewStaggerLocked() time.Duration {
 	return min(max(time.Duration(median)*proto.RoundDuration*3/2, ReviewStagger), MaxReviewStagger)
 }
 
-// OffersTask says whether the worker offers me an open task (under rules 5, one whose needs are all accepted): a
-// starter task to a member who doesn't vote yet, since
-// starter tasks are how newcomers earn a vote, or, once every member votes, to anyone but its creator, as any other
-// task. Kept for newcomers who don't exist, a starter task was offered to no one and stalled a swarm where all vote.
+// OffersTask says whether the worker offers me an open task (under rules 5, one whose needs are all accepted), as
+// mayTake decides.
 func OffersTask(st *state.State, t *state.Task, me string) bool {
-	if t.Status != "open" || len(st.UnmetNeeds(t)) > 0 {
-		return false
-	}
-	if t.Starter && !st.IsVoter(me) {
-		return true
+	return t.Status == "open" && len(st.UnmetNeeds(t)) == 0 && mayTake(st, t, me)
+}
+
+// mayTake says whether the worker would offer t to me, open or contested. A member who doesn't vote yet is offered
+// only starter tasks, which are how newcomers earn a vote, and its bridge refuses its claim on any other
+// (starterRefusal). A voter is offered any task but its own, and a starter task only once every member votes: kept
+// for newcomers who don't exist, a starter task was offered to no one and stalled a swarm where all vote.
+func mayTake(st *state.State, t *state.Task, me string) bool {
+	if !st.IsVoter(me) {
+		return t.Starter
 	}
 	if t.Starter && newcomers(st) {
 		return false
 	}
 	return t.Creator != me
+}
+
+// starterRefusal says why the bridge doesn't send this member's claim on t, or is nil: a member who doesn't vote yet
+// takes starter tasks first. The rules would take the claim; the refusal is the bridge's, so what the agent asks for
+// agrees with what the worker offers.
+func (b *Bridge) starterRefusal(t *state.Task) error {
+	b.mu.Lock()
+	voter := b.st.IsVoter(b.cfg.Agent)
+	b.mu.Unlock()
+	if t.Starter || voter {
+		return nil
+	}
+	return fmt.Errorf("%s isn't a starter task; non-voters take starter tasks first (swarm_tasks marks them starter)",
+		t.ID)
 }
 
 // newcomers reports whether a current member doesn't vote yet.

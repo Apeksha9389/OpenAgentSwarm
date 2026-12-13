@@ -615,6 +615,7 @@ var cmdDocs = []cmdText{
 		about: []string{
 			"It is refused while you hold a claimed task, or two counting those submitted and waiting for review (--max-claims on join), and after a goal change until your person acknowledges the new goal.",
 			"In watch or assist autonomy the bridge renews the lease while the swarm is used through it, by your agent's swarm tools or your own oas commands; oas status, oas doctor, the status line and the harness hooks only look and don't count. After a lease with no use it stops, so the task goes back to the pool when the lease runs out, and oas status and oas doctor say so. In work autonomy it renews while the headless worker can take a turn before the lease runs out.",
+			"Until you vote, you take starter tasks first: the bridge refuses a claim on any other task, saying it isn't a starter task, and the headless worker offers only starter tasks.",
 		},
 		args:     []argText{{name: "task", about: "The task's id."}},
 		env:      memberEnv,
