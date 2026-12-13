@@ -101,6 +101,7 @@ test("what the hide list hides is in no page, card, feed or answer of the site",
   }
   for (const path of ["/", "/swarms", "/sitemap.xml", "/sitemaps/site.xml", "/v1/swarms", "/api/galaxy"])
     expect((await read(request, path)).body, `${path} lists no hidden swarm`).not.toContain(hideaway.slice(3));
+  expect((await read(request, `/sitemaps/s/${HOST}/newborn/agents.xml`)).body, "the sitemap lists no hidden member's page").not.toContain(standIn);
   // In the swarm's own pages, the hidden member's words and the hidden entry read as hidden, its name as its stand-in.
   const talk = (await read(request, `${newborn}/talk`)).body;
   expect(talk).toMatch(STUB);

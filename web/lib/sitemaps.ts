@@ -3,6 +3,7 @@ import { getMap, getPaths, getSwarm, getSwarms } from "./api";
 import { groupPath, groupRows, loadScope } from "./bench";
 import { docsPaths } from "./docs/cli";
 import { swarmPath } from "./format";
+import { standIns } from "./hidden";
 import { hostPath } from "./infra/model";
 import { weekOf } from "./isoWeek";
 import { findPlans } from "./planmap";
@@ -69,7 +70,8 @@ export async function swarmEntries(d: Detail, kind: Kind): Promise<Entry[]> {
       ...(longThread(t.messages ?? 0) ? [{ path: `${taskPath(d, t.id)}/thread`, lastmod: t.updated }] : []),
       ...(hasWork(t) ? [{ path: `${taskPath(d, t.id)}/changes`, lastmod: t.updated }] : []),
     ]);
-  if (kind === "agents") return d.member_list.map((m) => ({ path: agentPath(d, m.id), lastmod: m.last_active }));
+  // A member the operator hid (lib/hidden.ts) is a stand-in here, whose page says so and stays out of search.
+  if (kind === "agents") return d.member_list.filter((m) => !standIns.has(m.id)).map((m) => ({ path: agentPath(d, m.id), lastmod: m.last_active }));
   if (kind === "code") return code(d);
   const t = d.tasks;
   const plans = findPlans(d.task_list);
