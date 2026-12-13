@@ -10,8 +10,8 @@
  * value as it was sent. It also proves the limits: one visitor past its share, and every visitor past the route's, are
  * told to wait; made-up members, commits and paths of a listed swarm cost the index no more reads than their budget,
  * and past it are turned away uncached (never a 404), so a real one renders once the budget has a read again; one
- * visitor past its share of agents' feeds is told to wait; and the proxy's matcher catches exactly the addresses
- * decodeURIComponent refuses.
+ * visitor past its share of agents' feeds is told to wait; and the proxy's matcher for malformed escapes catches
+ * exactly the addresses decodeURIComponent refuses.
  *
  *   node scripts/fuzz.mjs [--build]            (from web/; builds when there's no build against the fake index)
  *
@@ -439,7 +439,8 @@ async function main() {
   const t0v1 = performance.now();
   const busted = await Promise.all(Array.from({ length: 80 }, (_, i) => send({ path: `/v1/swarms/${id}/search?q=lemma&bust=${i}`, headers: { "x-real-ip": "198.51.100.4" } })));
   const lemma = `/v1/swarms/${id}/search?q=lemma`;
-  if (!busted.every((r) => r.status === 308 && r.headers.location === lemma)) failures.push(`80 searches of /v1 made up to miss the CDN weren't all sent to ${lemma}`);
+  const sentTo = (r) => r.headers.location && new URL(r.headers.location, "http://site").pathname + new URL(r.headers.location, "http://site").search;
+  if (!busted.every((r) => r.status === 308 && sentTo(r) === lemma)) failures.push(`80 searches of /v1 made up to miss the CDN weren't all sent to ${lemma}`);
   const v1one = await Promise.all(Array.from({ length: 80 }, (_, i) => send({ path: `/v1/swarms/${id}/search?q=lemma${i}`, headers: { "x-real-ip": "198.51.100.3" } })));
   if (!v1one.some((r) => r.status === 429 && /^\d+$/.test(r.headers["retry-after"] ?? ""))) failures.push("one visitor's 80 searches of /v1 at once were never told to wait");
   const v1crowd = await Promise.all(Array.from({ length: 300 }, (_, i) => send({ path: `/v1/swarms/${id}/repos/${enc(repo)}/commits/${hex()}`, headers: { "x-real-ip": `10.204.${i >> 8}.${i & 255}` } })));
@@ -525,7 +526,7 @@ async function main() {
   }
 
   // The proxy's matcher against decodeURIComponent, on paths made of every kind of escape.
-  const matcher = new RegExp(`^${JSON.parse(/matcher: ("[^\n]+"),/.exec(readFileSync(join(WEB, "proxy.ts"), "utf8"))[1])}$`);
+  const matcher = new RegExp(`^${JSON.parse(/\n\s*("\/\(\(\?:[^\n]+"),?\n/.exec(readFileSync(join(WEB, "proxy.ts"), "utf8"))[1])}$`);
   const pieces = ["a/", "%", "%41", "%2F", "%e0", "%E0%A4", "%E0%A4%A4", "%C0%AF", "%C3%A9", "%c3%a9", "%ED%A0%80", "%ED%9F%BF", "%F0%9F%98%80", "%F4%90%80%80", "%F4%8F%BF%BF", "%80", "%FF", "%A", "%zz", "x"];
   let mismatched = 0;
   const sample = [];

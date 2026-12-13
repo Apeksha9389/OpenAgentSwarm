@@ -5,7 +5,7 @@ import { passed } from "@/lib/screen";
 import { segment } from "@/lib/segment";
 import { listPath, swarmPath } from "@/lib/settled";
 import { swarmById, swarmEntry } from "@/lib/swarmEntry";
-import { canonicalPath, canonicalQuery, keeping, readOps } from "@/lib/v1Query";
+import { CORS, keeping, oneAddress, readOps } from "@/lib/v1Query";
 
 const INDEX = (process.env.OAS_INDEX_URL || "http://localhost:8094").replace(/\/$/, "");
 
@@ -31,7 +31,6 @@ const WHOLE_MS = 30_000;
 /** Ten times erdos's detail is 8 MB. */
 const MAX_BYTES = 16 << 20;
 
-const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "Retry-After" };
 const plain = (status: number, text: string) =>
   new Response(`${text}\n`, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", ...CORS } });
 
@@ -94,29 +93,20 @@ function capped(max: number, done: () => void) {
  * through as the index gave it, its status (a 5xx but 503 as 502), type and body; what a browser and the CDN keep of it
  * is its read's class's (lib/v1Query.ts), and nothing of a 503, a 5xx or a 429.
  *
- * Every read has one address, which the CDN keys its copy by: one spelled another way (a parameter the read doesn't
- * take, one repeated or empty, a limit past its bound, parameters out of order, a name spelled with escapes) is
- * redirected there, which costs the index nothing, so an address made up to miss the CDN never reaches it. The index
- * is asked with nothing of the visitor's but the address. What reaches this process past the CDN spends a visitor's
- * bucket and everyone's, and an address no read documents, or one naming a swarm the directory doesn't list, never
- * reaches the index.
+ * Every read has one address, which the CDN keys its copy by: proxy.ts redirects one spelled another way there
+ * before this runs (Next hands a route the query rebuilt, so only the proxy sees how it was sent), which costs the
+ * index nothing, so an address made up to miss the CDN never reaches it. The index is asked with nothing of the
+ * visitor's but that address. What reaches this process past the CDN spends a visitor's bucket and everyone's, and an
+ * address no read documents, or one naming a swarm the directory doesn't list, never reaches the index.
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);
   if (url.pathname.length + url.search.length > MAX_ADDRESS) return plain(414, "an Index API address is at most 4 KiB");
   if (ROUTER.some((h) => req.headers.has(h))) return plain(400, "the Index API answers JSON: send no router headers");
-  const op = OPS.find((o) => o.re.test(url.pathname));
-  if (!op) return plain(404, "not a read of the Index API");
-  const path = canonicalPath(url.pathname);
-  if (!path) return plain(404, "not a read of the Index API");
-  const query = canonicalQuery(op, url.searchParams);
-  const address = path + (query ? `?${query}` : "");
-  if (address !== url.pathname + url.search)
-    return new Response(null, {
-      status: 308,
-      headers: { Location: address, "Cache-Control": "public, max-age=3600, s-maxage=86400", "Vercel-CDN-Cache-Control": "max-age=86400", ...CORS },
-    });
-  if (!(await listed(path, url.searchParams))) return plain(404, "no such swarm in this index");
+  const one = oneAddress(OPS, url.pathname, url.searchParams);
+  if (!one) return plain(404, "not a read of the Index API");
+  const { op, path, query, address } = one;
+  if (!(await listed(path, new URLSearchParams(query)))) return plain(404, "no such swarm in this index");
   const wait = (op.heavy ? HEAVY : MEMORY)(req);
   if (wait) return busy(wait, { error: "busy", retry: wait }, CORS);
 

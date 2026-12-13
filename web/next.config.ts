@@ -18,6 +18,9 @@ const PERMISSIONS = [
 
 const config: NextConfig = {
   poweredByHeader: false,
+  // The proxy sees an address as it was sent, which the CDN keys its copies by, and redirects a read of the Index API
+  // spelled another way to its one address (proxy.ts).
+  skipProxyUrlNormalize: true,
   // The build's own name, inlined wherever it's read: the service worker carries it, and a page open across a deploy
   // finds the worker's differs from its own, so it offers a reload.
   env: { OAS_BUILD: Date.now().toString(36), OAS_STREAMS: hidesAnything ? "0" : "1" },

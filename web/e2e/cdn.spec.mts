@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { get } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, test, type APIRequestContext } from "@playwright/test";
@@ -8,8 +9,9 @@ import { SWARMS } from "./pages.mts";
 
 /**
  * The site's /v1 pass-through under a crowd: every read has one address, which the CDN keys its copy by, so addresses
- * made up to miss it (parameters the index ignores, repeated, empty or out of order, a limit past its bound, a name
- * spelled with escapes) are redirected there without asking the index; the index is asked with nothing of the
+ * made up to miss it (parameters the index ignores, repeated, empty or out of order, a limit past its bound, a name or
+ * a parameter spelled with escapes, a host in capitals, a path between slashes) are redirected there by the proxy,
+ * which sees the address as it was sent, without asking the index; the index is asked with nothing of the
  * visitor's; what a browser and the CDN keep follows the read's class, and a 503 or an error is kept nowhere; and what
  * goes on is the index's answer byte for byte, gzipped by the index or not. The fake index says what it was asked
  * (/_count?urls=1) and gzips a path on request (/_gzip).
@@ -28,10 +30,12 @@ async function asked(reset = false): Promise<Asked[]> {
   return ((await (await fetch(`${FAKE}/_count?urls=1${reset ? "&reset=1" : ""}`)).json()) as { urls: Asked[] }).urls;
 }
 
-/** The address a read redirects to, without following it. */
+/** The address a read redirects to, without following it: its path and query, at the host that was asked. */
 async function sentTo(request: APIRequestContext, path: string, headers?: Record<string, string>) {
   const res = await request.get(path, { maxRedirects: 0, headers });
-  return { status: res.status(), location: res.headers()["location"], cache: res.headers()["cache-control"], cdn: res.headers()["vercel-cdn-cache-control"] };
+  const to = res.headers()["location"] && new URL(res.headers()["location"], res.url());
+  if (to) expect(to.origin, "the one address is at the host that was asked").toBe(new URL(res.url()).origin);
+  return { status: res.status(), location: to && to.pathname + to.search, cache: res.headers()["cache-control"], cdn: res.headers()["vercel-cdn-cache-control"] };
 }
 
 /** lib/v1Query.ts as Node can load it here, as scripts/verify-check.mjs loads the verifier. */
@@ -53,6 +57,12 @@ const VARIANTS: [string, string][] = [
   [`${activity}?limit=%2B07`, `${activity}?limit=7`],
   [`${activity}?limit=7&limit=`, `${activity}?limit=7`],
   [`/v1/swarms/${big.id.replace("o", "%6F")}/activity?limit=7`, `${activity}?limit=7`],
+  // Spellings Next rebuilds before a route sees them, which only the proxy sees as they were sent.
+  [`${activity}?limit=7&`, `${activity}?limit=7`],
+  [`${activity}?&limit=7`, `${activity}?limit=7`],
+  [`${activity}?limit=7&&&&`, `${activity}?limit=7`],
+  [`${activity}?%6Cimit=7`, `${activity}?limit=7`],
+  [`${activity}?limit=%37`, `${activity}?limit=7`],
 ];
 
 test("addresses that ask the same read are sent to its one address, and the index is asked that one alone", async ({ request }) => {
@@ -87,6 +97,41 @@ test("a limit past its bound is the bound, an unreadable one the index's default
   const refused = await request.get(`${search}?limit=0&q=readme`);
   expect(refused.status(), "and the index says why").toBe(400);
   expect((await sentTo(request, `/v1/lookup?host=${HOST}&handle=big`)).location).toBe(`/v1/lookup?handle=big&host=${enc(HOST)}`);
+  expect((await sentTo(request, `${search}?q=a%20b`)).location, "a space as the one spelling writes it").toBe(`${search}?q=a+b`);
+  // A client that sends an empty query as written: Playwright's leaves its ? out.
+  const site = new URL(test.info().project.use.baseURL!);
+  const bare = await new Promise<{ status?: number; location?: string }>((done, fail) =>
+    get({ host: site.hostname, port: site.port, path: "/v1/swarms?" }, (res) => {
+      res.resume();
+      done({ status: res.statusCode, location: res.headers.location });
+    }).on("error", fail),
+  );
+  expect(bare.status, "an empty query is none").toBe(308);
+  expect(new URL(bare.location!, "http://site").pathname + new URL(bare.location!, "http://site").search).toBe("/v1/swarms");
+});
+
+test("values the index reads the same are given one spelling: a host's case, a path's slashes, a filter it ignores", async ({ request }) => {
+  const lookup = `/v1/lookup?handle=big&host=${enc(HOST)}`;
+  expect((await sentTo(request, `/v1/lookup?handle=big&host=${HOST.toUpperCase()}`)).location, "the index reads a host in any case").toBe(lookup);
+  expect((await sentTo(request, `/v1/lookup?handle=big&host=${HOST.replace("host", "HoSt")}`)).location).toBe(lookup);
+  const files = `/v1/swarms/${newborn.id}/repos/${enc(newborn.repo!)}/files`;
+  const slashes = ["%2FREADME.md", "%2F%2FREADME.md%2F", "README.md%2F", "/README.md", "README.md//"];
+  for (const p of slashes) expect((await sentTo(request, `${files}?path=${p}`)).location, `path=${p}: the index trims a path's slashes`).toBe(`${files}?path=README.md`);
+  expect((await sentTo(request, `${files}?path=%2F`)).location, "nothing but slashes is the root").toBe(files);
+  const search = `/v1/swarms/${newborn.id}/search`;
+  expect((await sentTo(request, `${search}?q=readme&path=%2F%2Fdocs%2F`)).location, "a search's path is the start of one: trimmed from the left").toBe(`${search}?path=docs%2F&q=readme`);
+  expect((await sentTo(request, `${search}?q=readme&holder=anyone-${Date.now()}&decl_kind=theorem`)).location, "a holder narrows declarations alone").toBe(`${search}?q=readme`);
+  expect((await sentTo(request, `${search}?kind=code&q=readme&holder=x`)).location).toBe(`${search}?kind=code&q=readme`);
+  const decls = await sentTo(request, `${search}?decl_kind=theorem&holder=cc-x&kind=decls&q=readme`);
+  expect(decls.location, "a search of declarations keeps them: the index answers it as asked").toBeUndefined();
+  expect(decls.status).not.toBe(308);
+
+  await asked(true);
+  for (const p of slashes) expect((await request.get(`${files}?path=${p}`)).status(), p).toBe(200);
+  expect((await request.get(`/v1/lookup?handle=big&host=${HOST.toUpperCase()}`)).status()).toBe(200);
+  const urls = new Set((await asked()).map((a) => a.url));
+  expect([...urls].filter((u) => u.startsWith(files)), "five spellings of a file: the CDN keeps one copy for them all").toEqual([`${files}?path=README.md`]);
+  expect([...urls].filter((u) => u.startsWith("/v1/lookup")), "a host in capitals asks the index the one address").toEqual([lookup]);
 });
 
 test("the index is asked with nothing of the visitor's", async ({ request }) => {
