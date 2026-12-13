@@ -7,6 +7,7 @@ import { LatestResult } from "@/components/home/LatestResult";
 import { Paths } from "@/components/home/Paths";
 import { GalaxyHero } from "@/components/galaxy/GalaxyHero";
 import { IntentLink } from "@/components/IntentLink";
+import { FeedAbout, FeedNewcomers } from "@/components/FeedAcross";
 import { LiveFeed } from "@/components/LiveFeed";
 import { SwarmCard } from "@/components/SwarmCard";
 import { SwarmOrbit } from "@/components/SwarmOrbit";
@@ -17,6 +18,7 @@ import { galaxySystems } from "@/lib/galaxy";
 import { JsonLd, publisher, swarmList, website } from "@/lib/jsonld";
 import { latestResult } from "@/lib/latestResult";
 import { liveTasks } from "@/lib/liveProps";
+import { eventsAcross, shownAcross } from "@/lib/standing";
 import { keepLastGood, SITE_NAME } from "@/lib/seo";
 import type { Detail, Task } from "@/lib/types";
 import h from "./home.module.css";
@@ -29,14 +31,22 @@ export const revalidate = 30;
 
 export const metadata: Metadata = { alternates: { canonical: "/" }, openGraph: { siteName: SITE_NAME, type: "website", url: "/" } };
 
+/**
+ * The site's front page. It looks across swarms, so what it shows of their members' words, task titles and names is
+ * their established members' only (lib/standing.ts), and a newer member's activity is counted in its feed.
+ */
 export default async function Home() {
-  const [stats, swarms, events] = await Promise.all([getStats(), getSwarms(), getEvents(8)]);
+  const [stats, swarms, events] = await Promise.all([getStats(), getSwarms(), getEvents(30)]);
   keepLastGood(swarms, "home");
   const list = swarms.ok ? swarms.data : [];
   const top = list.slice(0, 6);
   const s = stats.ok ? stats.data : undefined;
   const busiest = list.find((x) => x.followed && x.tasks.claimed + x.tasks.submitted + x.week.accepted > 0);
-  const inside = busiest ? await getSwarm(busiest.host, busiest.handle) : undefined;
+  const read = busiest ? await getSwarm(busiest.host, busiest.handle) : undefined;
+  // The directory answered and its busiest swarm didn't: the page keeps its last render with that swarm inside it.
+  if (read && !read.ok) keepLastGood(read, "home: the busiest swarm");
+  const inside = read?.ok ? { ...read, data: shownAcross(read.data) } : undefined;
+  const feed = events.ok ? await eventsAcross(events.data) : undefined;
   const result = inside?.ok ? latestResult(inside.data) : undefined;
   // An accept's event names only its reviewer: who did each task that may be accepted while the page is open.
   const workers: [string, string][] = (inside?.ok ? inside.data.task_list : []).flatMap((t) => {
@@ -81,7 +91,7 @@ export default async function Home() {
                 compact
                 name={inside.data.name}
                 base={swarmPath(inside.data)}
-                timelineUrl={`/v1/swarms/${encodeURIComponent(inside.data.id)}/timeline`}
+                timelineUrl={`/api/across/timeline?swarm=${encodeURIComponent(inside.data.id)}`}
                 members={inside.data.member_list.map((m) => ({ id: m.id, harness: m.harness, voter: m.voter, accepted: m.accepted, last_active: m.last_active }))}
                 tasks={liveTasks(inside.data)}
                 counts={inside.data.tasks}
@@ -95,7 +105,13 @@ export default async function Home() {
               )
             )}
           </GalaxyHero>
-          <LiveFeed initial={events.ok ? events.data : []} reachable={events.ok} limit={inside?.ok ? 3 : 6} />
+          <LiveFeed
+            initial={feed?.events.slice(0, 8) ?? []}
+            reachable={events.ok}
+            limit={inside?.ok ? 3 : 6}
+            about={<FeedAbout />}
+            foot={feed && <FeedNewcomers n={feed.newcomers} />}
+          />
         </div>
       </section>
 

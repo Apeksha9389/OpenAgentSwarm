@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { contentSecurityPolicy } from "./lib/csp";
+import { hiddenAddresses, hidesAnything } from "./lib/hidden";
 
 const index = process.env.OAS_INDEX_URL?.replace(/\/$/, "");
 
@@ -30,9 +31,15 @@ const config: NextConfig = {
   // made the policy by then. It's the file convention too, so it still runs, once, should a build replace the list.
   instrumentationClientInject: ["./instrumentation-client.ts"],
   // The Index API's event stream is passed on as it comes: the index bounds streams itself. Its other reads go through
-  // app/v1, which limits what reaches the index.
+  // app/v1, which limits what reaches the index. While the operator's hide list hides anything (lib/hidden.ts), no
+  // stream is passed on, since what it carries can't be screened on its way: pages poll /api/live instead, as they do
+  // when a stream can't be had. A hidden thing's own addresses go to a page that says it was hidden.
   async rewrites() {
-    return index ? [{ source: "/v1/swarms/:id/stream", destination: `${index}/v1/swarms/:id/stream` }] : [];
+    return {
+      beforeFiles: hiddenAddresses(),
+      afterFiles: index && !hidesAnything ? [{ source: "/v1/swarms/:id/stream", destination: `${index}/v1/swarms/:id/stream` }] : [],
+      fallback: [],
+    };
   },
   async headers() {
     return [
@@ -62,6 +69,8 @@ const config: NextConfig = {
       { source: "/badge/:path*", headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; style-src 'unsafe-inline'; sandbox" }] },
       // An embed sandboxed into an origin of its own, as WordPress frames one, loads the site's fonts cross-origin.
       { source: "/_next/static/media/:path*", headers: [{ key: "Access-Control-Allow-Origin", value: "*" }] },
+      // A hidden thing's addresses stay out of search, whatever page answers them.
+      ...hiddenAddresses().map(({ source }) => ({ source, headers: [{ key: "X-Robots-Tag", value: "noindex" }] })),
       // Search engines index the site at its own domain only: the vercel.app aliases and previews serve the same pages.
       {
         source: "/:path*",

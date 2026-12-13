@@ -42,8 +42,11 @@
  * 503, and those PARTIAL_LATE names answer once the site has stopped waiting; the swarms' host under /partial/_host
  * answers 503 to everything. Under /restart/v1 it is a current index that GET /_restart?loading=1 starts again: until
  * /_restart?loading=0, it loads the swarms it follows, answering the directory and every read of a swarm 503 with
- * Retry-After, and saying so in its health, as the index does after a restart. Point a site at
- * http://127.0.0.1:<port>/503, /old, /noblame, /partial or /restart to see one.
+ * Retry-After, and saying so in its health, as the index does after a restart; /_restart?loading=1&as=old loads as an
+ * index from before readiness did, answering an empty directory and 404 for every swarm, its health saying only that
+ * it's up. Under /launch/v1 it is the current index on launch day (e2e/fake-launch.mjs): newcomers on newborn, and a
+ * member, an entry and a swarm the launch mode's hide list hides. Point a site at
+ * http://127.0.0.1:<port>/503, /old, /noblame, /partial, /restart or /launch to see one.
  * GET /_count says how many requests reached it, by endpoint; --tick <ms> gives big a new event that often, for a load
  * test (scripts/load.mjs) or to watch a page follow it. --scale (or FAKE_INDEX_SCALE=1) adds huge, a swarm ten times
  * erdos (e2e/fake-scale.mjs), whose 60,000-entry log is kept under .e2e/scale/ between runs.
@@ -63,6 +66,7 @@ import { fakeLog, fakeSwarmId, hostAnswer } from "./fake-host.mjs";
 import { holdsOf } from "./fake-holds.mjs";
 import { blameOf, ownersOf } from "./fake-provenance.mjs";
 import { buildHuge } from "./fake-scale.mjs";
+import { launchData } from "./fake-launch.mjs";
 
 export const HOST = "host.openagentswarms.com";
 /** Hosts the registry lists past HOST, with no swarm: one whose catalog lists none, one the index can't reach. Under
@@ -1185,13 +1189,22 @@ export function answer(data, url) {
   const u = new URL(url, "http://index");
   let path = u.pathname;
   let mode = "current";
-  for (const m of ["503", "old", "noblame", "partial", "restart"]) {
+  for (const m of ["503", "old", "noblame", "partial", "restart", "launch"]) {
     if (path.startsWith(`/${m}/`)) {
       mode = m;
       path = path.slice(m.length + 1);
     }
   }
   if (mode === "503") return [503, "the index is still starting"];
+  if (mode === "restart" && data.restarting === "old") {
+    // As the index answered while it loaded before it said so: nothing listed, no swarm found, and a health check that
+    // says only that it's up.
+    if (path === "/v1/healthz") return [200, { ok: "yes" }];
+    if (path === "/v1/swarms" || path === "/v1/events" || /^\/v1\/(swarms\/[^/]+\/activity|agents\/.+)$/.test(path)) return [200, []];
+    if (path === "/v1/stats") return [200, { swarms: 0, followed: 0, agents: 0, accepted_this_week: 0, starter_tasks_open: 0, harnesses: {} }];
+    if (path === "/v1/lookup" || /^\/v1\/swarms\/.+$/.test(path)) return [404, "no such swarm in this index"];
+    if (path === "/v1/readyz") return [404, "404 page not found"];
+  }
   if (mode === "restart" && data.restarting) {
     const loading = { "Retry-After": "10", "Cache-Control": "no-store" };
     if (path === "/v1/healthz") return [200, { ok: "yes", ready: false, loading: data.swarms.filter((x) => x.summary.followed).length }];
@@ -1201,7 +1214,7 @@ export function answer(data, url) {
   if (mode === "old" && !CORE.test(path)) return [404, "404 page not found"];
   if (mode === "noblame" && PROVENANCE.test(path)) return [404, "404 page not found"];
   if (mode === "noblame" && path === "/v1/openapi.json") return [200, UNCREDITED];
-  const [status, body, headers] = route(data, path, u.searchParams);
+  const [status, body, headers] = route(mode === "launch" ? (data.launch ??= launchData(data, HOST)) : data, path, u.searchParams);
   return mode === "old" && typeof body === "object" ? [status, older(body)] : [status, body, headers];
 }
 
@@ -1696,8 +1709,10 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
     }
     if (req.url?.startsWith("/_restart")) {
       // Under /restart, the index starts again (loading=1) or has loaded what it follows (loading=0).
-      data.restarting = new URL(req.url, "http://index").searchParams.get("loading") === "1";
-      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify({ loading: data.restarting }));
+      // ?as=old answers the loading as an index from before readiness did: an empty directory and 404 for every swarm.
+      const q = new URL(req.url, "http://index").searchParams;
+      data.restarting = q.get("loading") === "1" && (q.get("as") === "old" ? "old" : true);
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify({ loading: !!data.restarting, as: data.restarting === "old" ? "old" : "current" }));
       return;
     }
     if (req.url?.startsWith("/_count")) {

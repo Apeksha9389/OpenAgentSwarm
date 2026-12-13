@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Event } from "@/lib/types";
 import { EventRow } from "./EventRow";
 import { EVERY } from "./live/feed";
@@ -20,7 +20,8 @@ const STATUS: Record<LiveStatus, string> = {
 /**
  * The activity feed; new events slide in at the top. Inside a live swarm page it shows what the page's live feed
  * brings; elsewhere it follows the tab's feed of every swarm (components/live/feed.ts), which polls /api/live, shared
- * by every visitor through the CDN, every few seconds.
+ * by every visitor through the CDN, every few seconds. A page may say under its title what it shows (`about`) and add
+ * a line after its events (`foot`), as the home page says it shows established members and counts newer ones.
  */
 export function LiveFeed({
   initial,
@@ -28,22 +29,28 @@ export function LiveFeed({
   limit = 8,
   title = "Live now",
   reachable = true,
+  about,
+  foot,
 }: {
   initial: Event[];
   swarm?: string;
   limit?: number;
   title?: string;
   reachable?: boolean;
+  about?: ReactNode;
+  foot?: ReactNode;
 }) {
   const live = useLive();
   return live ? (
-    <Feed events={live.events.slice(0, limit)} fresh={live.fresh} status={live.status} swarm={swarm} title={title} />
+    <Feed events={live.events.slice(0, limit)} fresh={live.fresh} status={live.status} swarm={swarm} title={title} about={about} foot={foot} />
   ) : (
-    <Polled initial={initial} swarm={swarm} limit={limit} title={title} reachable={reachable} />
+    <Polled initial={initial} swarm={swarm} limit={limit} title={title} reachable={reachable} about={about} foot={foot} />
   );
 }
 
-function Polled({ initial, swarm, limit, title, reachable }: { initial: Event[]; swarm?: string; limit: number; title: string; reachable: boolean }) {
+type Said = { about?: ReactNode; foot?: ReactNode };
+
+function Polled({ initial, swarm, limit, title, reachable, about, foot }: { initial: Event[]; swarm?: string; limit: number; title: string; reachable: boolean } & Said) {
   const after = useMemo(() => initial.reduce((n, e) => Math.max(n, e.index), -1), [initial]);
   const [got, setGot] = useState<Event[]>([]);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
@@ -57,7 +64,7 @@ function Polled({ initial, swarm, limit, title, reachable }: { initial: Event[];
     const seen = new Set<string>();
     return [...got, ...initial].filter((e) => !seen.has(key(e)) && !!seen.add(key(e))).sort((a, b) => (a.swarm === b.swarm ? b.index - a.index : String(b.time ?? "").localeCompare(String(a.time ?? "")))).slice(0, limit);
   }, [got, initial, limit]);
-  return <Feed events={events} fresh={fresh} status={status} reachable={reachable} swarm={swarm} title={title} polled />;
+  return <Feed events={events} fresh={fresh} status={status} reachable={reachable} swarm={swarm} title={title} about={about} foot={foot} polled />;
 }
 
 function Feed({
@@ -68,6 +75,8 @@ function Feed({
   swarm,
   title,
   polled,
+  about,
+  foot,
 }: {
   events: Event[];
   fresh: Set<string>;
@@ -76,7 +85,7 @@ function Feed({
   swarm?: string;
   title: string;
   polled?: boolean;
-}) {
+} & Said) {
   const [, tick] = useState(0);
   const held = useKeptStill();
   useEffect(() => {
@@ -96,6 +105,7 @@ function Feed({
           {!on ? STATUS.offline : polled && status !== "held" ? "updates every 5 s" : STATUS[status]}
         </span>
       </div>
+      {about}
       {events.length === 0 && (
         <div className="empty">
           {on
@@ -109,6 +119,7 @@ function Feed({
           <EventRow key={key(e)} e={e} showSwarm={!swarm} fresh={fresh.has(key(e))} />
         ))}
       </ol>
+      {foot}
     </section>
   );
 }

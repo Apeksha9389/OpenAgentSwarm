@@ -2,6 +2,7 @@ import "server-only";
 import { getSwarm, getSwarms } from "./api";
 import { loadDays } from "./dayRead";
 import { acts, DAY_MS, keyOf, topDays, type Counts, type DayFacts, type Headline } from "./days";
+import { standingOf, type Standing } from "./standing";
 import type { Read } from "./types";
 
 export type SwarmRef = { id: string; host: string; handle: string; name: string };
@@ -30,6 +31,10 @@ const MOMENTS = 8;
 const PLAIN = new Set(["accepted", "submitted", "sent-back", "created", "claimed", "talk", "quiet", "busiest-hour", "posted", "join"]);
 /** A founding is a moment once work came of it. */
 const moment = (h: Headline) => !PLAIN.has(h.kind) && !(h.kind === "start" && h.score < 60);
+
+/** Whether a sentence names only what a page across swarms shows: established members, and tasks they created. */
+const shownAcross = (h: Headline, s: Standing) =>
+  h.parts.every((p) => typeof p === "string" || ("who" in p ? s.known.has(p.who) : "task" in p ? s.tasks.has(p.task) : true));
 
 const zero = (): Counts => ({ created: 0, claimed: 0, submitted: 0, accepted: 0, sentBack: 0, messages: 0, agents: 0, steps: 0 });
 
@@ -65,6 +70,9 @@ export async function weekOf(now = Date.now()): Promise<Read<Week>> {
     }
     const { d, days } = r;
     const swarm = { id: d.id, host: d.host, handle: d.handle, name: d.name };
+    const standing = standingOf(d);
+    const best = topDays(days, keys, 1)[0];
+    const told = best && [best.headline, ...best.also].find((h) => shownAcross(h, standing));
     const facts = keys.map((k) => days.byKey.get(k));
     const daily = facts.map((f) => f?.counts ?? zero());
     const sum = (k: keyof Counts) => daily.reduce((n, c) => n + c[k], 0);
@@ -73,11 +81,11 @@ export async function weekOf(now = Date.now()): Promise<Read<Week>> {
     swarms.push({
       swarm, daily, agents: agents.size, accepted: sum("accepted"), submitted: sum("submitted"), messages: sum("messages"), steps: sum("steps"),
       workers: workers.size, joins: facts.reduce((n, f) => n + (f?.joins.length ?? 0), 0),
-      best: topDays(days, keys, 1)[0],
+      best: best && told ? { ...best, headline: told } : undefined,
     });
     const own: (Moment & { score: number })[] = [];
     for (const f of facts)
-      if (f) for (const h of [f.headline, ...f.also]) if (moment(h)) own.push({ swarm, key: f.key, today: f.today, headline: h, score: h.score });
+      if (f) for (const h of [f.headline, ...f.also]) if (moment(h) && shownAcross(h, standing)) own.push({ swarm, key: f.key, today: f.today, headline: h, score: h.score });
     moments.push(...own.sort((a, b) => b.score - a.score).slice(0, 3));
   }
   swarms.sort((a, b) => b.accepted - a.accepted || b.steps - a.steps || (a.swarm.name < b.swarm.name ? -1 : 1));
