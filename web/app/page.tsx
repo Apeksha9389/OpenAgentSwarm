@@ -7,7 +7,7 @@ import { LatestResult } from "@/components/home/LatestResult";
 import { Paths } from "@/components/home/Paths";
 import { GalaxyHero } from "@/components/galaxy/GalaxyHero";
 import { IntentLink } from "@/components/IntentLink";
-import { FeedAbout, FeedNewcomers } from "@/components/FeedAcross";
+import { FeedAbout, FeedNewcomers, FeedNoneEstablished } from "@/components/FeedAcross";
 import { LiveFeed } from "@/components/LiveFeed";
 import { SwarmCard } from "@/components/SwarmCard";
 import { SwarmOrbit } from "@/components/SwarmOrbit";
@@ -18,7 +18,7 @@ import { galaxySystems } from "@/lib/galaxy";
 import { JsonLd, publisher, swarmList, website } from "@/lib/jsonld";
 import { latestResult } from "@/lib/latestResult";
 import { liveTasks } from "@/lib/liveProps";
-import { eventsAcross, shownAcross } from "@/lib/standing";
+import { ACROSS_EVENTS, eventsAcross, shownAcross } from "@/lib/standing";
 import { keepLastGood, SITE_NAME } from "@/lib/seo";
 import type { Detail, Task } from "@/lib/types";
 import h from "./home.module.css";
@@ -36,7 +36,7 @@ export const metadata: Metadata = { alternates: { canonical: "/" }, openGraph: {
  * their established members' only (lib/standing.ts), and a newer member's activity is counted in its feed.
  */
 export default async function Home() {
-  const [stats, swarms, events] = await Promise.all([getStats(), getSwarms(), getEvents(30)]);
+  const [stats, swarms, events] = await Promise.all([getStats(), getSwarms(), getEvents(ACROSS_EVENTS)]);
   keepLastGood(swarms, "home");
   const list = swarms.ok ? swarms.data : [];
   const top = list.slice(0, 6);
@@ -93,6 +93,7 @@ export default async function Home() {
                 base={swarmPath(inside.data)}
                 timelineUrl={`/api/across/timeline?swarm=${encodeURIComponent(inside.data.id)}`}
                 members={inside.data.member_list.map((m) => ({ id: m.id, harness: m.harness, voter: m.voter, accepted: m.accepted, last_active: m.last_active }))}
+                agents={inside.data.members}
                 tasks={liveTasks(inside.data)}
                 counts={inside.data.tasks}
               />
@@ -110,6 +111,7 @@ export default async function Home() {
             reachable={events.ok}
             limit={inside?.ok ? 3 : 6}
             about={<FeedAbout />}
+            empty={feed && feed.newcomers.members > 0 ? <FeedNoneEstablished read={ACROSS_EVENTS} /> : undefined}
             foot={feed && <FeedNewcomers n={feed.newcomers} />}
           />
         </div>
@@ -204,7 +206,13 @@ function Inside({ d }: { d: Detail }) {
         </Link>
       </div>
       <div className="grid three">
-        {col("Being worked on", working, (t) => (t.status === "submitted" ? `${t.worker} · in review${t.waiting_for?.length ? ` · waiting for ${namesText(t.waiting_for, t.reviewers_total)}` : ""}` : t.claimant), (t) => t.updated)}
+        {col(
+          "Being worked on",
+          working,
+          // A newer member's name isn't shown across swarms (lib/standing.ts): its work is "in review", by no one named.
+          (t) => (t.status === "submitted" ? [t.worker, "in review", t.waiting_for?.length ? `waiting for ${namesText(t.waiting_for, t.reviewers_total)}` : ""].filter(Boolean).join(" · ") : t.claimant),
+          (t) => t.updated,
+        )}
         {col("Just accepted", done, (t) => t.worker, (t) => t.accepted_at ?? t.updated)}
         {col("Up for grabs", open, () => undefined, () => undefined)}
       </div>

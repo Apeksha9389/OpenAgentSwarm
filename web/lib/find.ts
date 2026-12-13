@@ -164,6 +164,8 @@ export async function findEverywhere(f: FindQuery): Promise<FindAnswer> {
     .flatMap(({ s, r }) => r.data.hits.filter((h) => shown(h, standings.get(s.id))).map((h) => ({ ...h, swarm: { host: s.host, handle: s.handle, name: s.name } })))
     .sort((a, b) => b.score - a.score)
     .slice(0, ACROSS);
+  // What the swarms' pages held that isn't shown here, and where, so the page says where to find it.
+  const held = ok.map(({ s, r }) => ({ s, n: r.data.hits.filter((h) => !shown(h, standings.get(s.id))).length })).filter((x) => x.n > 0);
   await colour(hits);
   const sum = (k: SearchKind) => ok.reduce((n, { r }) => n + (countOf(r.data.counts, k) ?? 0), 0);
   const langs: Record<string, number> = {};
@@ -199,7 +201,14 @@ export async function findEverywhere(f: FindQuery): Promise<FindAnswer> {
     posts: ok.reduce((n, { r }) => n + r.data.posts, 0),
     took_us: Math.max(0, ...ok.map(({ r }) => r.data.took_us)),
   };
-  return { state: "ok", results, swarms, searched: ok.length, partial: late || reads.some(({ r }) => !r) };
+  return {
+    state: "ok",
+    results,
+    swarms,
+    searched: ok.length,
+    partial: late || reads.some(({ r }) => !r),
+    ...(held.length ? { held: { n: held.reduce((a, x) => a + x.n, 0), in: held.map(({ s }) => ({ host: s.host, handle: s.handle, name: s.name })) } } : {}),
+  };
 }
 
 /** A query as /api/find takes it, or undefined for one with no words. A language or kind of declaration the index

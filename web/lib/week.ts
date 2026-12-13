@@ -2,6 +2,7 @@ import "server-only";
 import { getSwarm, getSwarms } from "./api";
 import { loadDays } from "./dayRead";
 import { acts, DAY_MS, keyOf, topDays, type Counts, type DayFacts, type Headline } from "./days";
+import { indexHealth } from "./settled";
 import { standingOf, type Standing } from "./standing";
 import type { Read } from "./types";
 
@@ -41,7 +42,12 @@ const zero = (): Counts => ({ created: 0, claimed: 0, submitted: 0, accepted: 0,
 /** Whether a swarm did anything in the week: a member's arrival counts, as its founding does. */
 export const busy = (x: SwarmWeek) => x.accepted + x.steps + x.messages + x.joins > 0;
 
-/** The seven days to now across the followed swarms: each one's numbers and biggest day, and the biggest moments of all. */
+/**
+ * The seven days to now across the followed swarms: each one's numbers and biggest day, and the biggest moments of all.
+ * An index still loading the swarms it follows, or one none of whose swarms could be read, gives no week, so a page
+ * keeps its last rather than show the swarms it couldn't read as a quiet week. On a ready index, a swarm that fails to
+ * read (its host down, say) is left out and counted (`unread`).
+ */
 export async function weekOf(now = Date.now()): Promise<Read<Week>> {
   const list = await getSwarms();
   if (!list.ok) return list;
@@ -52,14 +58,23 @@ export async function weekOf(now = Date.now()): Promise<Read<Week>> {
     .slice(0, MAX_SWARMS);
   let unread = 0;
   let untold = 0;
+  const failed: string[] = [];
   const reads = await Promise.all(
     followed.map(async (x) => {
       const d = await getSwarm(x.host, x.handle);
-      if (!d.ok) return "unread";
+      if (!d.ok) {
+        failed.push(d.error);
+        return "unread";
+      }
       const days = await loadDays(d.data, now);
-      return days.ok ? { d: d.data, days: days.data } : days.error === "not found" ? "untold" : "unread";
+      if (days.ok) return { d: d.data, days: days.data };
+      if (days.error === "not found") return "untold";
+      failed.push(days.error);
+      return "unread";
     }),
   );
+  if (failed.length && (failed.length === followed.length || (failed.includes("not ready") && (await indexHealth()).ready !== true)))
+    return { ok: false, error: failed.includes("not ready") ? "not ready" : failed[0] };
   const swarms: SwarmWeek[] = [];
   const moments: (Moment & { score: number })[] = [];
   for (const r of reads) {

@@ -53,6 +53,12 @@ export function timelineAcross(tl: Timeline, s: Standing): Timeline {
   };
 }
 
+/**
+ * How many of the newest events across swarms a feed across swarms reads, the most the index answers at once: newer
+ * members arriving in a rush would fill a shorter window, and established members' events drop out of it.
+ */
+export const ACROSS_EVENTS = 300;
+
 /** Newer members' share of a feed across swarms: how many, how many of them joined in it, and what else they did. */
 export type Newcomers = { members: number; joined: number; events: number };
 

@@ -103,7 +103,15 @@ export type SwarmCount = SwarmRef & { counts: SearchCounts };
  * titles, names and paths; for declarations asked of an index from before them, that it is; or why there are none.
  */
 export type FindAnswer =
-  | { state: "ok"; results: SearchResults; swarms?: SwarmCount[]; searched?: number; partial?: boolean }
+  | {
+      state: "ok";
+      results: SearchResults;
+      swarms?: SwarmCount[];
+      searched?: number;
+      partial?: boolean;
+      /** Across swarms: hits of the swarms' pages left out as newer members' (lib/standing.ts), and their swarms. */
+      held?: { n: number; in: SwarmRef[] };
+    }
   | { state: "old"; fallback: Found }
   | { state: "nodecls"; counts?: SearchCounts }
   | { state: "down" }

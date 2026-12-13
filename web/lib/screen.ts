@@ -1,24 +1,39 @@
 import "server-only";
-import { addressOf, hidesAnything, named, scopeOf, swarmHidden, type Scope } from "./hidden";
+import { addressOf, HIDE, hidesAnything, named, scopeOf, swarmHidden, type Scope } from "./hidden";
 import { HIDDEN_TEXT } from "./hiddenText";
 import { keptRaw, readOnce } from "./indexCache";
 import { settled } from "./settled";
-import type { Detail, Read, Summary } from "./types";
+import type { Detail, Read, Stats, Summary } from "./types";
 
 /**
  * Every answer of the index as the site may show it: first as far as it can be believed (lib/settled.ts), then with
  * what the operator's hide list hides taken out (lib/hidden.ts). A hidden swarm is left out of every list and each of
- * its own reads is not found; in a swarm the list names, a hidden member's id is its stand-in wherever it's written,
- * and what it wrote, what a hidden entry says, and a hidden task's title and text, or one a hidden member created, read
- * as HIDDEN_TEXT. It walks any answer, whatever its shape, by what its objects carry: whose words they are (actor,
- * by, author, proposer, a vote's member), which entry (index), which task (id, task) and which swarm (its address, or
- * an event's). With nothing hidden, an answer passes untouched.
+ * its own reads is not found; in a swarm the list names, a hidden member's id is its stand-in, and what it wrote, what a
+ * hidden entry says, and a hidden task's title and text, or one a hidden member created, read as HIDDEN_TEXT. It walks
+ * any answer, whatever its shape, by what its objects carry: whose words they are (actor, by, author, proposer, a vote's
+ * member), which entry (index), which task (id, task) and which swarm (its address, or an event's). A member's id is
+ * replaced only where a field holds one (WHO, WHO_LISTS, a member's own id) and, as a word, in members' prose outside
+ * code: never in a key, a status, a path or code, so an id like "open" or "founder" leaves an answer's shape as it was.
+ * With nothing hidden, an answer passes untouched.
  */
 
 /** Fields whose text is its writer's own. */
 const WORDS = ["text", "excerpt", "detail", "summary", "body", "criteria", "reason", "rationale", "subject", "value", "about", "description"];
 /** Fields that name a task's words: its title and text. */
 const TASK_WORDS = ["title", "task_title", "body", "criteria", "excerpt"];
+/** Fields whose value is a member's id. */
+const WHO = new Set(["actor", "by", "author", "proposer", "member", "creator", "claimant", "worker", "reviewer", "founder", "sponsor", "agent", "holder"]);
+/** Lists of members' ids. */
+const WHO_LISTS = new Set(["to", "waiting_for", "sponsored"]);
+/** Lists of members, each by its id. */
+const MEMBER_LISTS = new Set(["member_list", "members", "reviewers"]);
+/** Members' prose, which may name another member by its id. */
+const PROSE = new Set([...WORDS, ...TASK_WORDS, "goal"]);
+/** A text field and the marks the index placed in it by position, which a changed text no longer matches. */
+const MARKS: [string, string[]][] = [
+  ["text", ["ranges", "tokens"]],
+  ["title", ["title_ranges"]],
+];
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -93,20 +108,29 @@ async function hidesOf(hint?: { address: string; detail?: Detail }): Promise<Map
 }
 
 const renamed = (s: string, hide: Hide) => (hide.names ? s.replace(hide.names, (id) => hide.scope.members.get(id) ?? id) : s);
+const standInOf = (id: string, hide: Hide) => hide.scope.members.get(id) ?? id;
 
-function walk(v: unknown, hide: Hide | undefined, hides: Map<string, Hide>): unknown {
-  if (typeof v === "string") return hide ? renamed(v, hide) : v;
+/** `at` is the field a value is in (an array's, for its items); `code` says it is inside something with a path. */
+function walk(v: unknown, hide: Hide | undefined, hides: Map<string, Hide>, at = "", code = false): unknown {
+  if (typeof v === "string") {
+    if (!hide) return v;
+    if (WHO.has(at)) return standInOf(v, hide);
+    // A file's text, or a line of it, is code; a code read's other prose (a commit's message) is a member's.
+    return PROSE.has(at) && !(code && at === "text") ? renamed(v, hide) : v;
+  }
   if (Array.isArray(v)) {
     const kept = v.filter((x) => !(isObj(x) && hiddenObj(x)));
-    return kept.map((x) => walk(x, hide, hides));
+    return kept.map((x) => (hide && typeof x === "string" && WHO_LISTS.has(at) ? standInOf(x, hide) : walk(x, hide, hides, at, code)));
   }
   if (!isObj(v)) return v;
   const a = addressIn(v);
   if (a) hide = hides.get(a) ?? everyHide;
   // An object of a swarm that hides nothing holds nothing to change; one outside any swarm (a list of several) may.
   if (a && !hide) return v;
+  const inCode = code || typeof v.path === "string";
+  const member = MEMBER_LISTS.has(at) || "harness" in v || "voter" in v;
   const o: Record<string, unknown> = {};
-  for (const [k, x] of Object.entries(v)) o[hide?.names ? (walk(k, hide, hides) as string) : k] = walk(x, hide, hides);
+  for (const [k, x] of Object.entries(v)) o[k] = hide && member && k === "id" && typeof x === "string" ? standInOf(x, hide) : walk(x, hide, hides, k, inCode);
   if (!hide) return o;
   const { members, entries } = hide.scope;
   const by = (k: string) => typeof v[k] === "string" && members.has(v[k] as string);
@@ -119,7 +143,7 @@ function walk(v: unknown, hide: Hide | undefined, hides: Map<string, Hide>): unk
     mute(WORDS);
     if (Array.isArray(o.snippets)) o.snippets = [];
   }
-  if (typeof v.id === "string" && members.has(v.id) && ("harness" in v || "voter" in v)) {
+  if (member && typeof v.id === "string" && members.has(v.id)) {
     mute(["about", "description"]);
     if (isObj(o.status)) o.status = { ...o.status, ...(typeof o.status.text === "string" ? { text: HIDDEN_TEXT } : {}) };
   }
@@ -129,6 +153,7 @@ function walk(v: unknown, hide: Hide | undefined, hides: Map<string, Hide>): unk
     if (Array.isArray(o.snippets)) o.snippets = [];
   }
   if (by("worker") && "title" in v) mute(["summary"]);
+  for (const [field, marks] of MARKS) if (o[field] !== v[field]) for (const m of marks) delete o[m];
   return o;
 }
 
@@ -137,9 +162,37 @@ function hiddenObj(o: Record<string, unknown>): boolean {
   return swarmHidden({ host: o.host, handle: o.handle });
 }
 
+/** The counts across swarms without the hidden swarms', as the directory gives each swarm's. */
+async function statsWithout(stats: Stats): Promise<Stats> {
+  const l = await keptRaw<Summary[]>("/v1/swarms", 30);
+  if (!l.ok || !Array.isArray(l.data)) return stats;
+  const out = { ...stats };
+  const harnesses = new Map(Object.entries(stats.harnesses ?? {}));
+  for (const s of l.data.filter(swarmHidden)) {
+    out.swarms--;
+    if (!s.followed) continue;
+    out.followed--;
+    out.agents -= s.members;
+    out.accepted_this_week -= s.week.accepted;
+    out.starter_tasks_open -= s.tasks.starter_open;
+    for (const [h, n] of Object.entries(s.harnesses ?? {})) if (harnesses.has(h)) harnesses.set(h, Math.max(0, harnesses.get(h)! - n));
+  }
+  const kept = (n: number) => Math.max(0, n);
+  return {
+    ...out,
+    swarms: kept(out.swarms),
+    followed: kept(out.followed),
+    agents: kept(out.agents),
+    accepted_this_week: kept(out.accepted_this_week),
+    starter_tasks_open: kept(out.starter_tasks_open),
+    harnesses: Object.fromEntries([...harnesses].filter(([, n]) => n > 0)),
+  };
+}
+
 /** An answer's data with what the list hides taken out, by the swarm its path names; a hidden swarm's is undefined. */
 export async function screenData<T>(path: string, data: T): Promise<{ data: T } | undefined> {
   if (!hidesAnything) return { data };
+  if (HIDE.swarms.length && new URL(path, "http://index").pathname === "/v1/stats" && isObj(data)) return { data: (await statsWithout(data as unknown as Stats)) as T };
   const a = await swarmOf(path);
   if (a && swarmHidden({ host: a.split("/")[0], handle: a.split("/").slice(1).join("/") })) return undefined;
   const hint = a && isObj(data) && Array.isArray((data as { task_list?: unknown }).task_list) ? { address: a, detail: data as unknown as Detail } : undefined;

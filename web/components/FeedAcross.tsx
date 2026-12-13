@@ -12,6 +12,11 @@ export function FeedAbout() {
   );
 }
 
+/** The feed's empty state when newer members alone acted in the events it read, which its count says after it. */
+export function FeedNoneEstablished({ read }: { read: number }) {
+  return <>No established member acted in the newest {read.toLocaleString("en-US")} events across swarms; only newer members did.</>;
+}
+
 /** What newer members did in the feed's window, counted: "3 new members joined", "3 new members joined, and logged 2
  * entries", "3 new members: 2 joined, and they logged 4 entries". */
 export function FeedNewcomers({ n }: { n: Newcomers }) {
