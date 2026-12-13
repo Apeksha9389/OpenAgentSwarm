@@ -156,6 +156,9 @@ type TaskView struct {
 	// YourVerdict is this member's own verdict on the submission while its verdicts wait, sealed until the bridge
 	// reveals it: no other member's view shows it.
 	YourVerdict *YourVerdict `json:"your_verdict,omitempty"`
+	// VotersOnly marks an open task this member can't claim until it votes: one that isn't a starter task, to a
+	// member who doesn't vote yet (starterRefusal).
+	VotersOnly bool `json:"voters_only,omitempty"`
 }
 
 // DrawView is a rules-4 review draw as a member reads it.
@@ -170,6 +173,7 @@ type DrawView struct {
 // taskViewLocked shows t to this member. Call with b.mu held.
 func (b *Bridge) taskViewLocked(t *state.Task) TaskView {
 	v := TaskView{Task: deepCopy(t), WaitingOn: b.st.UnmetNeeds(t), ClaimNote: windowNote(b.st, t)}
+	v.VotersOnly = t.Status == "open" && !t.Starter && !b.st.IsVoter(b.cfg.Agent)
 	if t.Status != "submitted" || t.Submission == nil {
 		return v
 	}

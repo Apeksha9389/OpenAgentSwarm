@@ -223,7 +223,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, q, nil)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_tasks", "List the swarm's tasks. A submitted task says whether you may review it (can_review, and review_refusal for why not) and, under rules 4, whom its review draw picked (review_draw: drawn, next_draw_round, open_round, the round from which anyone eligible may review it).", true),
+	mcp.AddTool(s, add("swarm_tasks", "List the swarm's tasks. A submitted task says whether you may review it (can_review, and review_refusal for why not) and, under rules 4, whom its review draw picked (review_draw: drawn, next_draw_round, open_round, the round from which anyone eligible may review it). Until you can vote you can claim only starter tasks, and an open task you can't claim until then says voters_only.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in tasksIn) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/tasks?status="+in.Status, nil)
 			return r, nil, err

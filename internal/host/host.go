@@ -1052,8 +1052,9 @@ func (s *Swarm) Finalize() error {
 	return err
 }
 
-// Run ticks every swarm until ctx ends.
+// Run ticks every swarm until ctx ends, and looks for the join pause file every limits.PauseEvery meanwhile.
 func (h *Host) Run(ctx context.Context) {
+	go h.pause.Watch(ctx, h.cfg.JoinPauseFile, "host", limits.PauseEvery, log.Printf)
 	if h.cfg.DisableTicks {
 		<-ctx.Done()
 		return

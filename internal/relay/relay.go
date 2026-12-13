@@ -854,13 +854,20 @@ func (r *Relay) admit(swarm, kind string, past bool, c client) error {
 	}
 	join := kind == "member.join"
 	if join && r.pause.Paused(r.Limits.JoinPauseFile, "relay", r.log.Printf) {
-		return &limits.Refusal{Status: http.StatusServiceUnavailable, Msg: limits.JoinsPaused("relay")}
+		return limits.PausedRefusal("relay")
 	}
 	wants := r.Limits.Wants("relay", swarm, "this swarm", c.addr, c.outside, join)
 	if rf := r.buckets.Admit(time.Now(), wants, func(note string) { r.log.Printf("%s: %s", swarm, note) }); rf != nil {
 		return rf
 	}
 	return nil
+}
+
+// WatchPause takes whether Limits' pause file exists now as where it stands, then looks for it every
+// limits.PauseEvery until ctx ends, so that its appearing or going is logged then, not at the next join.
+func (r *Relay) WatchPause(ctx context.Context) {
+	r.pause.Start(r.Limits.JoinPauseFile)
+	r.pause.Watch(ctx, r.Limits.JoinPauseFile, "relay", limits.PauseEvery, r.log.Printf)
 }
 
 // pastLimitsTenure is, for a post the relay may keep past its limits, its kind and the tenure it is of: a host.move

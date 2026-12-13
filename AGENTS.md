@@ -26,7 +26,7 @@ wire format.
 | `internal/drand` | Reads the latest drand quicknet round |
 | `internal/beacon` | Verifies a drand round's BLS signature (`bls-unchained-g1-rfc9380`, quicknet's scheme) and gives its randomness; rules-4 ticks must pass it |
 | `internal/smt` | The sparse Merkle map behind the rules-4 state root, and the proof verifier light clients use; no state-machine dependency |
-| `internal/limits` | What a host, a standby and a relay share to bound what reaches them over HTTP: token buckets, the client address (`ClientAddr`, X-Forwarded-For only from trusted proxies), the join pause file, refusals (429 with Retry-After, 503 while paused) and the `limits:` line each logs at start |
+| `internal/limits` | What a host, a standby and a relay share to bound what reaches them over HTTP: token buckets, the client address (`ClientAddr`, X-Forwarded-For only from trusted proxies), the join pause file and its watcher (`Pause.Watch`, which logs a change within `PauseEvery`), refusals (429 with Retry-After, 503 while paused; `Data` names the limit for a program, as the JSON-RPC error's `data` and an `OAS-Limit` header, which `oas join`'s `joinWaiter` reads) and the `limits:` line each logs at start |
 | `scripts/smoke.sh` | A scripted two-member swarm with no LLM; checks that both replicas reach the same root |
 | `scripts/witness-interop.sh` | A swarm whose finality needs litewitness (an independent tlog-witness) and `oas witness`; run by hand |
 | `scripts/tiles-interop.sh` | torchwood's tlog-tiles client verifies a live swarm's log through its tiles; run by hand |

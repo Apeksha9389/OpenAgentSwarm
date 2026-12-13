@@ -35,6 +35,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/keyfile"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/limits"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -2280,15 +2281,21 @@ func SendMessage(ctx context.Context, client *http.Client, swarmURL string, m pr
 			MessageID string `json:"messageId"`
 		} `json:"result"`
 		Error *struct {
-			Code    int    `json:"code"`
-			Message string `json:"message"`
+			Code    int             `json:"code"`
+			Message string          `json:"message"`
+			Data    json.RawMessage `json:"data"`
 		} `json:"error"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return Result{}, fmt.Errorf("host: %s", resp.Status)
 	}
 	if out.Error != nil {
-		return Result{}, &HostRefusal{Code: out.Error.Code, Message: out.Error.Message}
+		hr := &HostRefusal{Code: out.Error.Code, Message: out.Error.Message}
+		var d limits.Data
+		if out.Error.Code == rateLimited && json.Unmarshal(out.Error.Data, &d) == nil && d.Limit != "" {
+			hr.Data = &d
+		}
+		return Result{}, hr
 	}
 	return Result{Index: out.Result.LogIndex, ID: out.Result.MessageID}, nil
 }

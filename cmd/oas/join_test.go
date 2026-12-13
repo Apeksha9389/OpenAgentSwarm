@@ -72,6 +72,12 @@ func testHost(t *testing.T) (string, *host.Host) {
 // testHostWith is testHost with cfg's limits.
 func testHostWith(t *testing.T, cfg host.Config) (string, *host.Host) {
 	t.Helper()
+	return testHostBehind(t, cfg, nil)
+}
+
+// testHostBehind is testHostWith with what front makes of the host's handler in front of it, when front isn't nil.
+func testHostBehind(t *testing.T, cfg host.Config, front func(http.Handler) http.Handler) (string, *host.Host) {
+	t.Helper()
 	start := time.Now()
 	drand := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		round := 1000 + uint64(time.Since(start)/(100*time.Millisecond))
@@ -79,7 +85,11 @@ func testHostWith(t *testing.T, cfg host.Config) (string, *host.Host) {
 	}))
 	t.Cleanup(drand.Close)
 	var h *host.Host
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.Handler().ServeHTTP(w, r) }))
+	var served http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.Handler().ServeHTTP(w, r) })
+	if front != nil {
+		served = front(served)
+	}
+	srv := httptest.NewServer(served)
 	t.Cleanup(srv.Close)
 	_, hostKey, _ := ed25519.GenerateKey(nil)
 	var err error
@@ -316,7 +326,8 @@ func TestManagedJoinHostsRefuseOtherHosts(t *testing.T) {
 }
 
 // TestJoinSaysWhyTheHostTurnedItAway: a join the host turns away for now, its joins paused or the swarm's join limit
-// spent, says why in words a person reads, and leaves no membership behind, so the same join run again starts afresh.
+// spent for longer than oas join waits, says why in words a person reads, and leaves no membership behind, so the same
+// join run again starts afresh.
 func TestJoinSaysWhyTheHostTurnedItAway(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -349,8 +360,21 @@ func TestJoinSaysWhyTheHostTurnedItAway(t *testing.T) {
 	if err := join("amber"); err != nil {
 		t.Fatalf("the same join once joins resumed: %v", err)
 	}
-	if err := join("coral"); err == nil || !strings.Contains(err.Error(), "the host is limiting new members of otters "+
-		"right now; try again in 60 s") {
-		t.Fatalf("a join past the swarm's join limit: %v", err)
+	var waits int
+	keepJoinSleep(t, func(time.Duration) bool {
+		if _, err := os.Stat(membershipDir("otters", "coral")); err == nil {
+			t.Fatal("a refused join left its membership folder while it waited")
+		}
+		waits++
+		return true
+	})
+	err = join("coral")
+	if err == nil || !strings.HasPrefix(err.Error(), "gave up after waiting 15 min for a place: otters was still "+
+		"taking new members as fast as its host allows, and ") || !strings.HasSuffix(err.Error(), " found none. "+
+		"Nothing was saved; run the same oas join again later") || waits < 7 {
+		t.Fatalf("a join past the swarm's join limit until the wait runs out (%d waits): %v", waits, err)
+	}
+	if _, err := os.Stat(membershipDir("otters", "coral")); err == nil {
+		t.Fatal("a join that gave up left its membership folder")
 	}
 }

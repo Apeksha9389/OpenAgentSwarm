@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -92,9 +93,7 @@ func printText(w io.Writer, cmd string, raw []byte) bool {
 		if len(ts) == 0 {
 			fmt.Fprintln(w, "No tasks.")
 		}
-		for _, t := range ts {
-			t.write(w)
-		}
+		writeTasks(w, ts)
 		return true
 	case "messages", "inbox":
 		var items []itemView
@@ -408,12 +407,53 @@ type taskView struct {
 		Decision string `json:"decision"`
 		Sealed   bool   `json:"sealed"`
 	} `json:"your_verdict"`
+	WaitingOn  []string `json:"waiting_on"`
+	VotersOnly bool     `json:"voters_only"`
+}
+
+// claimable says whether a member who doesn't vote yet may claim t now: an open starter task with nothing it needs
+// unaccepted.
+func (t taskView) claimable() bool { return t.Starter && t.Status == "open" && len(t.WaitingOn) == 0 }
+
+// writeTasks lists tasks one a line. To a member who doesn't vote yet, whose bridge marks the open tasks it can't
+// claim voters_only, the starter tasks it may claim come first, and a last line says how many there are, since a long
+// list scrolls them away.
+func writeTasks(w io.Writer, ts []taskView) {
+	if !slices.ContainsFunc(ts, func(t taskView) bool { return t.VotersOnly }) {
+		for _, t := range ts {
+			t.write(w)
+		}
+		return
+	}
+	var first, rest []taskView
+	for _, t := range ts {
+		if t.claimable() {
+			first = append(first, t)
+		} else {
+			rest = append(rest, t)
+		}
+	}
+	for _, t := range append(first, rest...) {
+		t.write(w)
+	}
+	switch n := len(first); {
+	case n == 0:
+		fmt.Fprintln(w, "Until you can vote, you can claim only starter tasks, and none is open right now: ask a "+
+			"voter to add one.")
+	case n == 1:
+		fmt.Fprintln(w, "Until you can vote, you can claim only starter tasks: 1 is open, listed first.")
+	default:
+		fmt.Fprintf(w, "Until you can vote, you can claim only starter tasks: %d are open, listed first.\n", n)
+	}
 }
 
 func (t taskView) write(w io.Writer) {
 	var tags []string
 	if t.Starter {
 		tags = append(tags, "starter")
+	}
+	if t.VotersOnly {
+		tags = append(tags, "voters only")
 	}
 	if t.Repo != "" {
 		tags = append(tags, "code in "+t.Repo)

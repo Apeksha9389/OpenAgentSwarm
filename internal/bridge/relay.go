@@ -17,16 +17,19 @@ import (
 	sumtlog "golang.org/x/mod/sumdb/tlog"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/limits"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
 
-// HostRefusal is a JSON-RPC error the host answered a message with.
+// HostRefusal is a JSON-RPC error the host answered a message with: for one turned away by the host's limits, Data
+// says which limit, when to try again and what it counts. A host from before refusals carried data gives none.
 type HostRefusal struct {
 	Code    int
 	Message string
+	Data    *limits.Data
 }
 
 func (e *HostRefusal) Error() string { return "refused: " + e.Message }

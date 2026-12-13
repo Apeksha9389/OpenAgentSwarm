@@ -482,6 +482,7 @@ func runRelay(args []string) error {
 	r.Limits = posts
 	log.Printf("relay %s: vkey %s", r.Name(), r.VKey())
 	log.Print(r.Limits.Line(relay.RatePerMinute))
+	go r.WatchPause(context.Background())
 	return http.ListenAndServe(*listen, r.Handler())
 }
 
@@ -1288,9 +1289,13 @@ func runJoin(args []string) error {
 		}
 		return *pw, nil
 	}
+	// A join the host turns away for a limit that frees a place soon is tried again by itself (joinWaiter), with the
+	// name and folders the consent screen showed; nothing of a refused try is left on disk meanwhile.
 	var dir, taken string
-	for try := 1; ; try++ {
-		if generated {
+	waiting := newJoinWaiter(name, m.yes)
+	defer waiting.end()
+	for try, names := 1, 1; ; try++ {
+		if generated && (try == 1 || taken != "") {
 			m.agent = defaultAgentID(m.harness)
 		}
 		if !ownWorkspace {
@@ -1305,14 +1310,17 @@ func runJoin(args []string) error {
 		if err != nil {
 			return err
 		}
-		if taken == "" {
+		switch {
+		case try == 1:
 			if err := consent(os.Stdout, name, str("goal"), url, str("join_mode"), str("license"), str("terms"),
 				signed, m, plan); err != nil {
 				return err
 			}
-		} else {
+		case taken != "":
+			waiting.end()
 			fmt.Printf("The name made up for your agent, %s, is taken in %s; joining as %s instead (membership "+
 				"folder %s, workspace %s).\n", taken, name, m.agent, tilde(dir), tilde(m.workspace))
+			taken = ""
 		}
 		_, err = os.Stat(filepath.Join(dir, "agent.key"))
 		kept := err == nil
@@ -1333,16 +1341,26 @@ func runJoin(args []string) error {
 		if !joined {
 			err := sendJoin(ctx, url, swarmID, str, m, key, plan, password)
 			switch {
-			case nameTaken(err) && generated && try < joinNameTries:
+			case nameTaken(err) && generated && names < joinNameTries:
 				taken = m.agent
+				names++
 				continue
 			case nameTaken(err) && !generated:
 				return fmt.Errorf("%w: you chose the name %s, so oas keeps it; join again with another --agent", err,
 					m.agent)
 			case err != nil:
-				return err
+				wait, err := waiting.next(err)
+				if err != nil {
+					return err
+				}
+				if !joinSleep(wait) {
+					waiting.end()
+					return errStoppedWaiting
+				}
+				continue
 			}
 		}
+		waiting.got()
 		break
 	}
 	wvk, _ := params["witness_vkey"].(string)

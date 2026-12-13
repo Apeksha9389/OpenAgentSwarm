@@ -4,15 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/limits"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
@@ -100,8 +104,10 @@ func (b *limitBed) joined(a *sender) *sender {
 type answer struct {
 	status int
 	retry  string // Retry-After
+	limit  string // OAS-Limit
 	code   int    // the JSON-RPC error's code, 0 when the host logged the message
 	msg    string
+	data   *limits.Data // the JSON-RPC error's data
 }
 
 // send sends a's next message over HTTP from the TCP peer from, with X-Forwarded-For headers xff, and moves a's chain
@@ -123,16 +129,17 @@ func (b *limitBed) send(a *sender, action map[string]any, from string, xff ...st
 			MessageID string `json:"messageId"`
 		} `json:"result"`
 		Error *struct {
-			Code    int    `json:"code"`
-			Message string `json:"message"`
+			Code    int          `json:"code"`
+			Message string       `json:"message"`
+			Data    *limits.Data `json:"data"`
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		b.t.Fatalf("the host answered %d %q", rec.Code, rec.Body.String())
 	}
-	ans := answer{status: rec.Code, retry: rec.Header().Get("Retry-After")}
+	ans := answer{status: rec.Code, retry: rec.Header().Get("Retry-After"), limit: rec.Header().Get("OAS-Limit")}
 	if out.Error != nil {
-		ans.code, ans.msg = out.Error.Code, out.Error.Message
+		ans.code, ans.msg, ans.data = out.Error.Code, out.Error.Message, out.Error.Data
 		return ans
 	}
 	a.n, a.last = a.n+1, out.Result.MessageID
@@ -282,6 +289,106 @@ func TestTheJoinPauseFilePausesJoins(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustTake(t, "a join once the file is gone", b.join(b.member("limits", "carol"), "203.0.113.2:1"))
+}
+
+// TestRefusalsCarryData: each refusal for a limit names it to a program in the JSON-RPC error's data, with the
+// seconds Retry-After gives and what the limit counts, and in an OAS-Limit header, beside the words for a person.
+func TestRefusalsCarryData(t *testing.T) {
+	pause := filepath.Join(t.TempDir(), "joins-paused")
+	b := newLimitBed(t, Config{RatePerMin: 2, Limits: Limits{JoinsPerMin: 2, JoinBurst: 1, IPJoinsPerHour: 2,
+		IPPerMin: 5, JoinPauseFile: pause}})
+	data := func(what string, a answer, want limits.Data) {
+		t.Helper()
+		if a.code != rateLimited || a.data == nil || *a.data != want || a.limit != want.Limit {
+			t.Fatalf("%s: code %d, data %+v, OAS-Limit %q; want %d, %+v", what, a.code, a.data, a.limit, rateLimited,
+				want)
+		}
+	}
+	mustTake(t, "a first join", b.join(b.member("limits", "alice"), "203.0.113.1:1"))
+	data("a join past the swarm's burst", b.join(b.member("limits", "bob"), "203.0.113.2:1"),
+		limits.Data{Limit: limits.SwarmJoins, RetryAfterS: 30, Swarm: "limits", Max: 2, PerS: 60})
+
+	other := b.create("other")
+	join := func(id, from string) answer {
+		return b.join(&sender{id: id, key: proto.NewKey(), s: other}, from)
+	}
+	mustTake(t, "a second join from the address, to another swarm", join("carol", "203.0.113.1:1"))
+	data("a third join from the address", join("dan", "203.0.113.1:1"),
+		limits.Data{Limit: limits.AddressJoins, RetryAfterS: 1800, Address: "203.0.113.1", Max: 2, PerS: 3600})
+
+	alice := b.joined(b.member("limits", "erin"))
+	mustTake(t, "a post", b.post(alice, "198.51.100.7:1"))
+	mustTake(t, "a second post", b.post(alice, "198.51.100.7:1"))
+	data("a key's third post in a minute", b.post(alice, "198.51.100.7:1"),
+		limits.Data{Limit: limits.KeyMessages, RetryAfterS: 60, Max: 2, PerS: 60})
+
+	for i := range 5 {
+		mustTake(t, "a post within the address's rate", b.post(b.joined(b.member("limits", fmt.Sprint("p", i))),
+			"198.51.100.8:1"))
+	}
+	data("an address's sixth post in a minute", b.post(b.joined(b.member("limits", "frank")), "198.51.100.8:1"),
+		limits.Data{Limit: limits.AddressMessages, RetryAfterS: 12, Address: "198.51.100.8", Max: 5, PerS: 60})
+
+	if err := os.WriteFile(pause, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := join("gail", "192.0.2.10:1")
+	if a.status != http.StatusServiceUnavailable || a.retry != "" {
+		t.Fatalf("a join while paused: %d, Retry-After %q", a.status, a.retry)
+	}
+	data("a join while paused", a, limits.Data{Limit: limits.PausedJoins})
+}
+
+// syncBuffer is a log's output a test reads while the log writes.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// TestTheHostLogsThePauseFileWithoutAJoin: a running host logs the operator's touch and rm of the pause file within
+// a few seconds, with no join to look for it.
+func TestTheHostLogsThePauseFileWithoutAJoin(t *testing.T) {
+	pause := filepath.Join(t.TempDir(), "joins-paused")
+	b := newLimitBed(t, Config{Limits: Limits{JoinPauseFile: pause}})
+	var out syncBuffer
+	log.SetOutput(&out)
+	defer log.SetOutput(os.Stderr)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { b.h.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	await := func(line, what string) {
+		t.Helper()
+		for deadline := time.Now().Add(limits.PauseEvery + 3*time.Second); !strings.Contains(out.String(), line); {
+			if time.Now().After(deadline) {
+				t.Fatalf("the host didn't log %q within a few seconds of the file %s: %q", line, what, out.String())
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	if err := os.WriteFile(pause, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	await("joins paused: "+pause+" exists, so the host refuses every member.join until it is removed", "appearing")
+	if err := os.Remove(pause); err != nil {
+		t.Fatal(err)
+	}
+	await("joins resumed: "+pause+" is gone", "going")
+	if n := strings.Count(out.String(), "joins paused"); n != 1 {
+		t.Fatalf("the host logged the pause %d times: %q", n, out.String())
+	}
 }
 
 // TestTheClientAddress: the host reads X-Forwarded-For only from a trusted proxy, and takes the right-most address

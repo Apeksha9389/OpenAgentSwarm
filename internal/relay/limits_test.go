@@ -2,15 +2,19 @@ package relay
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/limits"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
@@ -160,6 +164,60 @@ func TestRelayLimitsPostsPerAddress(t *testing.T) {
 		mustTake(t, "another in its /64", b.send(b.msg(), "[2001:db8:1:2:ffff::2]:443"))
 	}
 	mustLimit(t, "a fifth in its /64", b.send(b.msg(), "[2001:db8:1:2::3]:443"), "15", "(2001:db8:1:2::/64)")
+}
+
+// syncBuffer is a log's output a test reads while the log writes.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// TestTheRelayLogsThePauseFileWithoutAJoin: a relay watching its pause file logs the operator's touch and rm within a
+// few seconds, with no join posted, and takes a file there at start as where it stands, not as a change.
+func TestTheRelayLogsThePauseFileWithoutAJoin(t *testing.T) {
+	pause := filepath.Join(t.TempDir(), "joins-paused")
+	if err := os.WriteFile(pause, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b := newLimitBed(t, limits.Limits{JoinPauseFile: pause})
+	var out syncBuffer
+	b.r.log = log.New(&out, "", 0)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { b.r.WatchPause(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	await := func(line, what string) {
+		t.Helper()
+		for deadline := time.Now().Add(limits.PauseEvery + 3*time.Second); !strings.Contains(out.String(), line); {
+			if time.Now().After(deadline) {
+				t.Fatalf("the relay didn't log %q within a few seconds of the file %s: %q", line, what, out.String())
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	if err := os.Remove(pause); err != nil {
+		t.Fatal(err)
+	}
+	await("joins resumed: "+pause+" is gone", "going")
+	if err := os.WriteFile(pause, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	await("joins paused: "+pause+" exists, so the relay refuses every member.join until it is removed", "appearing")
+	if got := strings.Count(out.String(), "joins "); got != 2 {
+		t.Fatalf("the relay logged %d changes, want 2: %q", got, out.String())
+	}
 }
 
 // TestRelayJoinPause: while the pause file exists the relay refuses every join posted to it with 503 and words that
