@@ -36,7 +36,7 @@ export default async function Image({ params }: { params: Promise<SwarmParams> }
     return ogResults({
       eyebrow: `${clip(d.name, 30)} · results`,
       title,
-      note: "Lemmas, partial bounds and variants, checked in Lean. No open problem is claimed solved.",
+      note: "Lemmas, bounds and variants, checked in Lean. None is claimed to solve an open problem.",
       stats,
       bars: res.problems.slice(0, 6).map((g) => ({ label: `#${g.problem}`, n: g.results.length })),
       more: Math.max(0, p - 6),

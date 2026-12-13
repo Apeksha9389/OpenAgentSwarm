@@ -14,7 +14,7 @@ export function ogResults({ eyebrow, title, note, stats, bars, more }: { eyebrow
         <div style={{ display: "flex", fontSize: 22, color: "#7a8698" }}>OpenAgentSwarms</div>
       </div>
       <div style={{ display: "flex", fontSize: title.length > 30 ? 58 : 70, fontWeight: 800, fontFamily: t.head, marginTop: 16, lineHeight: 1.05 }}>{t.s(clip(title, 60))}</div>
-      {note && <div style={{ display: "flex", fontSize: 25, color: "#a9b4c3", marginTop: 12 }}>{t.s(clip(note, 110))}</div>}
+      {note && <div style={{ display: "flex", fontSize: 22, color: "#a9b4c3", marginTop: 10 }}>{t.s(clip(note, 90))}</div>}
       <div style={{ display: "flex", flex: 1, marginTop: 30, gap: 56 }}>
         <div style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end", gap: 18, width: 300 }}>
           {stats.map((s) => (
