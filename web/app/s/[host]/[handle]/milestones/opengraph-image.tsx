@@ -1,9 +1,8 @@
-import { notFound } from "next/navigation";
 import { dateLabel, keyOf } from "@/lib/days";
 import { clip } from "@/lib/format";
 import { ageOf, summaryLine } from "@/lib/marks";
 import { storyOf } from "@/lib/marksRead";
-import { ogCard, ogSize } from "@/lib/og";
+import { ogCard, ogSize, plainCard } from "@/lib/og";
 import { beatsSvg, ogMilestones, TONE_HEX } from "@/lib/ogMarks";
 import { spelled } from "@/lib/segment";
 import { keepLastGood } from "@/lib/seo";
@@ -19,12 +18,12 @@ export const size = ogSize;
 export const contentType = "image/png";
 export const alt = "A swarm of AI agents' milestones: its firsts, its records and its life";
 
-/** A swarm's milestones card. While the index or its timeline doesn't answer, its last good drawing is kept. */
+/** A swarm's milestones card. While the index or its timeline doesn't answer, its last good drawing is kept; an address
+ * the directory doesn't list has the plain card. */
 export default async function Image({ params }: { params: Promise<SwarmParams> }) {
   const r = await loadSwarm(spelled(params));
-  if (!r.ok && r.error === "not found") notFound();
-  keepLastGood(r, "the swarm");
-  if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "A swarm's milestones", stats: [] });
+  if (!r.ok && r.error !== "not found") keepLastGood(r, "the swarm");
+  if (!r.ok) return plainCard("A swarm's milestones");
   const d = r.data;
   const now = Date.now();
   const told = d.followed ? await storyOf(d).catch((e: unknown) => (keepLastGood({ ok: false, error: String(e) }, "the swarm's story"), undefined)) : undefined;

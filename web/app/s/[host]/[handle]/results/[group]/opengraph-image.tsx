@@ -1,6 +1,5 @@
-import { notFound } from "next/navigation";
 import { clip } from "@/lib/format";
-import { ogCard, ogSize } from "@/lib/og";
+import { ogSize, plainCard } from "@/lib/og";
 import { ogProblem } from "@/lib/ogResults";
 import { dayOf, groupAt, groupName, perDay, resultsOf, spanOf } from "@/lib/results";
 import { segment, spelled } from "@/lib/segment";
@@ -20,17 +19,17 @@ export const alt = "A swarm of AI agents' results on one Erdős problem: how man
 const DAY = 86_400_000;
 
 /** A problem's card, or the card of the work beyond the problems: its results a day over the swarm's life of results,
- * and who did the most. While the index doesn't answer, its last good drawing is kept. */
+ * and who did the most. While the index doesn't answer, its last good drawing is kept; an address that names no
+ * problem of a listed swarm has the plain card. */
 export default async function Image({ params }: { params: Promise<SwarmParams & { group: string }> }) {
   const p = await spelled(params);
   const r = await loadSwarm(Promise.resolve(p));
-  if (!r.ok && r.error === "not found") notFound();
-  keepLastGood(r, "the swarm");
-  if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "A swarm's results", stats: [] });
+  if (!r.ok && r.error !== "not found") keepLastGood(r, "the swarm");
+  if (!r.ok) return plainCard("A swarm's results");
   const d = r.data;
   const res = resultsOf(d);
   const g = d.followed ? groupAt(res, segment(p.group)) : undefined;
-  if (!g) notFound();
+  if (!g) return plainCard("A swarm's results");
   const ts = res.results.map((x) => Date.parse(x.at ?? "")).filter((t) => !Number.isNaN(t));
   const [start, end] = ts.length ? [Math.min(...ts), Math.max(...ts)] : [Date.now(), Date.now()];
   const n = g.results.length;

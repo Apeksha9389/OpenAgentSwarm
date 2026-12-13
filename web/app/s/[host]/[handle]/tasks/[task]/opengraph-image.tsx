@@ -1,6 +1,5 @@
-import { notFound } from "next/navigation";
 import { getTask } from "@/lib/api";
-import { ogCard, ogSize } from "@/lib/og";
+import { ogCard, ogSize, plainCard } from "@/lib/og";
 import { segment, spelled } from "@/lib/segment";
 import { loadSwarm, taskStatus, type SwarmParams } from "@/lib/swarm";
 
@@ -14,19 +13,18 @@ export const size = ogSize;
 export const contentType = "image/png";
 export const alt = "A task in a swarm on OpenAgentSwarms";
 
-/** A task's card; an address that names no task is no card, drawn or read. */
+/** A task's card; the plain one for an address that names no task, or whose swarm can't be read. */
 export default async function Image(props: { params: Promise<SwarmParams & { task: string }> }) {
   const params = spelled(props.params);
   const { task } = await params;
   const r = await loadSwarm(params);
-  if (!r.ok && r.error === "not found") notFound();
-  if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "A task in a swarm", stats: [] });
+  if (!r.ok) return plainCard("A task in a swarm");
   const d = r.data;
   const id = segment(task);
   const row = d.task_list.find((t) => t.id === id);
   const full = row ? await getTask(d.id, id) : undefined;
   const t = full?.ok ? full.data : row;
-  if (!t) notFound();
+  if (!t) return plainCard("A task in a swarm");
   const thread = full?.ok ? full.data.thread : [];
   const messages = thread.filter((p) => p.kind === "msg.post").length || (t.messages ?? 0);
   const people = new Set(thread.map((p) => p.actor)).size;

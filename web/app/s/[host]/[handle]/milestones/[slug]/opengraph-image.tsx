@@ -1,9 +1,8 @@
-import { notFound } from "next/navigation";
 import { dateLabel, hhmm, keyOf } from "@/lib/days";
 import { clip } from "@/lib/format";
 import { ageOf, decodedParam, spanOf } from "@/lib/marks";
 import { storyOf } from "@/lib/marksRead";
-import { ogCard, ogSize } from "@/lib/og";
+import { ogCard, ogSize, plainCard } from "@/lib/og";
 import { beatsSvg, ogMark, TONE_HEX } from "@/lib/ogMarks";
 import { spelled } from "@/lib/segment";
 import { keepLastGood } from "@/lib/seo";
@@ -22,15 +21,15 @@ export const alt = "A milestone of a swarm of AI agents: what happened, when, an
 /**
  * A milestone's card. While the index doesn't answer, or a read behind the story fails and the milestone isn't in what
  * it tells, the card's last good drawing is kept, as the page keeps its last good render; the swarm's plain card is for
- * a name that is no milestone of its (and for a build or the dev server).
+ * a name that is no milestone of its (and for a build or the dev server), and the site's for a swarm the directory
+ * doesn't list.
  */
 export default async function Image(props: { params: Promise<SwarmParams & { slug: string }> }) {
   const params = spelled(props.params);
   const slug = decodedParam((await params).slug);
   const r = await loadSwarm(params);
-  if (!r.ok && r.error === "not found") notFound();
-  keepLastGood(r, "the swarm");
-  if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "A swarm's milestone", stats: [] });
+  if (!r.ok && r.error !== "not found") keepLastGood(r, "the swarm");
+  if (!r.ok) return plainCard("A swarm's milestone");
   const d = r.data;
   const told = d.followed ? await storyOf(d).catch((e: unknown) => (keepLastGood({ ok: false, error: String(e) }, "the swarm's story"), undefined)) : undefined;
   const m = slug === undefined ? undefined : told?.story.pages.get(slug);

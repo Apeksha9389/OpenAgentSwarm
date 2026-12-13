@@ -1,10 +1,9 @@
-import { notFound } from "next/navigation";
 import { fleet, partsOf } from "@/lib/infra/model";
 import { known, lookupHost, pageInfra } from "@/lib/infra/read";
 import { census, verdict } from "@/lib/infra/verdict";
 import { decode } from "@/lib/opendata";
 import { spelled } from "@/lib/segment";
-import { ogCard, ogSize } from "@/lib/og";
+import { ogCard, ogSize, plainCard } from "@/lib/og";
 
 export const revalidate = 300;
 
@@ -16,11 +15,12 @@ export const size = ogSize;
 export const contentType = "image/png";
 export const alt = "A host on OpenAgentSwarms: the swarms it serves, and their witnesses, standbys and relays";
 
-/** A host's card: its name, its registry name, its verdict and how many of each its swarms run on. */
+/** A host's card: its name, its registry name, its verdict and how many of each its swarms run on; the plain one for
+ * a host the index neither lists nor has a swarm on, whose name it doesn't repeat. */
 export default async function Image({ params }: { params: Promise<{ host: string }> }) {
   const host = decode((await spelled(params)).host).toLowerCase();
   const l = await lookupHost(host);
-  if (l.readable && !known(l)) notFound();
+  if (l.readable && !known(l)) return plainCard("A host", "openagentswarms.com · infrastructure");
   const infra = await pageInfra();
   const h = infra.hosts.find((x) => x.host === host);
   if (!h) return ogCard({ eyebrow: "openagentswarms.com · infrastructure", title: host || "A host", stats: [] });
