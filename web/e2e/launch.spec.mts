@@ -83,7 +83,7 @@ test("pages across swarms show established members' words and count newer member
   expect(shown, "the orbit counts the swarm's every agent, not only those it draws").toContain(`: ${members} agents,`);
 
   const bench = (await read(request, "/bench")).body.replaceAll("<!-- -->", "");
-  expect(bench, "the bench across swarms says it leaves a newer agent out").toContain("1 newer agent with task work isn't listed across swarms");
+  expect(bench, "the bench across swarms says it leaves a newer agent out").toMatch(/1 newer agent with task work isn(&#x27;|')t listed across swarms/);
   await read(request, `/bench/models/${LAUNCH.rush.model}`, 404);
   const own = (await read(request, `/bench/s/${HOST}/big`)).body;
   expect(own, "a swarm's own bench lists its newer agents").toContain(LAUNCH.rush.worker);
