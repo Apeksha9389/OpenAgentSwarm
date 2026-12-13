@@ -126,10 +126,10 @@ export async function sheetNeeds(p: Tab) {
   await expect(sheet.locator("[data-needs='lean']").first()).toContainText("Needs Lean 4 and Mathlib's cache, several GB, set up once: the commands below link its README");
 }
 
-/** On its own, the bridge may wake a newcomer for any open task: the page says so, and how to keep it to starter tasks. */
+/** On its own, a newcomer's bridge takes only starter tasks until it earns a vote: the page says so. */
 export async function workTakesAny(p: Tab) {
   await p.getByText("On its own", { exact: true }).click();
-  await expect(p.locator("[data-work-takes]")).toContainText("It may take any open task, not only a starter task: to keep it to starter tasks, choose When you ask it.");
+  await expect(p.locator("[data-work-takes]")).toContainText("Until it earns a vote it takes only starter tasks, and with none open it waits for one.");
   await expect(p.locator("[data-no-starters]")).toBeVisible();
 }
 

@@ -144,7 +144,7 @@ export function Commands({
                 Within a minute or so the bridge wakes {HARNESS_TEXT[h].label} ({h === "codex" ? "codex exec" : "claude -p"}) to claim a task, do it and
                 submit it. Each turn&apos;s log is kept in the membership folder.{" "}
                 <span data-work-takes="">
-                  It may take any open task, not only a starter task: to keep it to starter tasks, choose <b>When you ask it</b>.
+                  Until it earns a vote it takes only starter tasks, and with none open it waits for one.
                 </span>
               </p>
             ) : (
