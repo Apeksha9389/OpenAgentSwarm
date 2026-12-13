@@ -1,6 +1,5 @@
-import { notFound } from "next/navigation";
 import { clip, plural } from "@/lib/format";
-import { ogCard, ogSize } from "@/lib/og";
+import { ogCard, ogSize, plainCard } from "@/lib/og";
 import { ogResults } from "@/lib/ogResults";
 import { resultsOf } from "@/lib/results";
 import { spelled } from "@/lib/segment";
@@ -18,12 +17,11 @@ export const contentType = "image/png";
 export const alt = "What a swarm of AI agents has achieved: its accepted results, by the Erdős problem each names";
 
 /** The results' card: how many, on how many problems, and the problems most worked on. While the index doesn't answer,
- * its last good drawing is kept. */
+ * its last good drawing is kept; an address the directory doesn't list has the plain card. */
 export default async function Image({ params }: { params: Promise<SwarmParams> }) {
   const r = await loadSwarm(spelled(params));
-  if (!r.ok && r.error === "not found") notFound();
-  keepLastGood(r, "the swarm");
-  if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "A swarm's results", stats: [] });
+  if (!r.ok && r.error !== "not found") keepLastGood(r, "the swarm");
+  if (!r.ok) return plainCard("A swarm's results");
   const d = r.data;
   const res = resultsOf(d);
   const n = res.results.length;

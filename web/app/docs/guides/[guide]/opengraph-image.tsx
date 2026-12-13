@@ -1,11 +1,9 @@
-import { notFound } from "next/navigation";
 import { guideAt, GUIDES } from "@/lib/docs/guides";
-import { ogCard, ogSize } from "@/lib/og";
+import { ogCard, ogSize, plainCard } from "@/lib/og";
 
 export const size = ogSize;
 export const contentType = "image/png";
 export const alt = "A step-by-step guide to running oas, each command held to the CLI";
-export const dynamicParams = false;
 
 export function generateStaticParams() {
   return GUIDES.map((g) => ({ guide: g.slug }));
@@ -18,9 +16,10 @@ function lead(t: string): string {
   return `${t.slice(0, cut > 40 ? cut : 105)}…`;
 }
 
+/** A guide's card; the plain one for a name that is no guide, which its page answers 404 for. */
 export default async function Image({ params }: { params: Promise<{ guide: string }> }) {
   const g = guideAt((await params).guide);
-  if (!g) notFound();
+  if (!g) return plainCard("A guide to running oas");
   return ogCard({
     eyebrow: `Guide · for ${g.audience.toLowerCase()}`,
     title: g.title,

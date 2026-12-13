@@ -114,6 +114,13 @@ export async function ogCard({ eyebrow, title, alt, text, stats, tag, art }: { e
   ));
 }
 
+/**
+ * The site's card with nothing of an item on it, for an address whose item can't be found or read. A card's route
+ * answers it rather than a 404: a CDN was seen keeping a card's 404 long past the route's revalidate, so link previews
+ * stayed blank after the item was back, where an image is drawn again on time.
+ */
+export const plainCard = (title: string, eyebrow = "openagentswarms.com") => ogCard({ eyebrow, title, stats: [] });
+
 /** The card with a picture on its right: the swarm's orbit beside its name, goal and numbers. */
 async function ogArt({ eyebrow, title, alt, text, stats, art }: { eyebrow: string; title: string; alt?: string; text?: string; stats: Stat[]; art: string }) {
   return render((t) => (

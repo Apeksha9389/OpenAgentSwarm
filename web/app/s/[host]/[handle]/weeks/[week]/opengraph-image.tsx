@@ -1,10 +1,9 @@
-import { notFound } from "next/navigation";
 import { loadDays } from "@/lib/dayRead";
 import { textOf } from "@/lib/days";
 import { weekReport } from "@/lib/digest";
 import { clip } from "@/lib/format";
 import { parseWeek, weekName, weekSpan } from "@/lib/isoWeek";
-import { ogCard, ogDay, ogSize } from "@/lib/og";
+import { ogCard, ogDay, ogSize, plainCard } from "@/lib/og";
 import { barsSvg, topLine } from "@/lib/ogDigest";
 import { segment, spelled } from "@/lib/segment";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
@@ -19,13 +18,12 @@ export const size = ogSize;
 export const contentType = "image/png";
 export const alt = "A week in a swarm of AI agents: its headline, its numbers and its top result";
 
+/** A week's card; the plain one for an address that names no week, or whose swarm isn't listed or can't be read. */
 export default async function Image(props: { params: Promise<SwarmParams & { week: string }> }) {
   const params = spelled(props.params);
   const w = parseWeek(segment((await params).week));
-  if (!w) notFound();
-  const r = await loadSwarm(params);
-  if (!r.ok && r.error === "not found") notFound();
-  if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "A week in a swarm of AI agents", stats: [] });
+  const r = w ? await loadSwarm(params) : undefined;
+  if (!w || !r?.ok) return plainCard("A week in a swarm of AI agents");
   const d = r.data;
   const now = Date.now();
   const days = d.followed && w.start <= now ? await loadDays(d, now) : undefined;
