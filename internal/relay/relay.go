@@ -863,11 +863,11 @@ func (r *Relay) admit(swarm, kind string, past bool, c client) error {
 	return nil
 }
 
-// WatchPause takes whether Limits' pause file exists now as where it stands, then looks for it every
-// limits.PauseEvery until ctx ends, so that its appearing or going is logged then, not at the next join.
+// WatchPause takes whether Limits' pause file exists now as where it stands, then, in the background until ctx ends,
+// looks for it every limits.PauseEvery, so that its appearing or going is logged then, not at the next join.
 func (r *Relay) WatchPause(ctx context.Context) {
 	r.pause.Start(r.Limits.JoinPauseFile)
-	r.pause.Watch(ctx, r.Limits.JoinPauseFile, "relay", limits.PauseEvery, r.log.Printf)
+	go r.pause.Watch(ctx, r.Limits.JoinPauseFile, "relay", limits.PauseEvery, r.log.Printf)
 }
 
 // pastLimitsTenure is, for a post the relay may keep past its limits, its kind and the tenure it is of: a host.move

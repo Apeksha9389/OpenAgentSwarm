@@ -195,9 +195,8 @@ func TestTheRelayLogsThePauseFileWithoutAJoin(t *testing.T) {
 	var out syncBuffer
 	b.r.log = log.New(&out, "", 0)
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { b.r.WatchPause(ctx); close(done) }()
-	defer func() { cancel(); <-done }()
+	defer cancel()
+	b.r.WatchPause(ctx)
 	await := func(line, what string) {
 		t.Helper()
 		for deadline := time.Now().Add(limits.PauseEvery + 3*time.Second); !strings.Contains(out.String(), line); {

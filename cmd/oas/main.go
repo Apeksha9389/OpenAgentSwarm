@@ -482,7 +482,7 @@ func runRelay(args []string) error {
 	r.Limits = posts
 	log.Printf("relay %s: vkey %s", r.Name(), r.VKey())
 	log.Print(r.Limits.Line(relay.RatePerMinute))
-	go r.WatchPause(context.Background())
+	r.WatchPause(context.Background())
 	return http.ListenAndServe(*listen, r.Handler())
 }
 
