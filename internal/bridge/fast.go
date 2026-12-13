@@ -52,7 +52,7 @@ type fastStart struct {
 const snapshotFile = "snapshot.jsonl"
 
 // errNotFast says a fast start doesn't apply here, which is no failure: the bridge replays the log as usual.
-var errNotFast = errors.New("not started from a snapshot")
+var errNotFast = errors.New("no snapshot to start from")
 
 // FastStatus says whether the state rests on a witnessed snapshot whose history the bridge is still replaying: the
 // tick's entry, its root, and how many of the entries before it the replay has applied. ok is false once the state is
@@ -102,7 +102,12 @@ func (b *Bridge) fastJoin(ctx context.Context) {
 	}
 	os.Remove(filepath.Join(b.Dir, snapshotFile) + ".tmp")
 	os.Remove(filepath.Join(b.Dir, snapshotFile))
-	b.log.Printf("fast start: %v; replaying the log instead", err)
+	if errors.Is(err, errNotFast) {
+		b.log.Printf("replaying the whole log (%s); this takes about a minute for a large swarm",
+			strings.ReplaceAll(err.Error(), "\n", ": "))
+	} else {
+		b.log.Printf("fast start: %v; replaying the whole log instead", err)
+	}
 	b.mu.Lock()
 	stored := b.entries.len() > 1
 	b.mu.Unlock()
