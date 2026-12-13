@@ -3,12 +3,12 @@ import { HOST } from "./fake-index.mjs";
 import { SWARMS } from "./pages.mts";
 
 /**
- * What a crawler may fetch of the code views: the head's, a declaration's page and a file's life card, never a
- * repository at one of its commits, a file there or a commit's own page, which multiply with every commit and cost the
- * index a read apiece; nor the API or the site's own routes behind its pages. robots.txt says so, as RFC 9309 reads it
- * (the longest rule that matches wins, Allow on a tie); the pages it keeps crawlers off are noindex all the same, by
- * header and by tag, each naming the head's page, or its task's change review, as its own where there is one; and the
- * sitemaps list none of them.
+ * What a crawler may fetch of the code views: the head's and a declaration's page, never a repository at one of its
+ * commits, a file there or a commit's own page, which multiply with every commit and cost the index a read apiece; nor
+ * the API or the site's own routes behind its pages; and a file's life card only for a link preview, which draws it.
+ * robots.txt says so, as RFC 9309 reads it (the longest rule that matches wins, Allow on a tie); the pages it keeps
+ * crawlers off are noindex all the same, by header and by tag, each naming the head's page, or its task's change
+ * review, as its own where there is one; and the sitemaps list none of them.
  */
 const big = SWARMS.find((s) => s.handle === "big")!;
 const newborn = SWARMS.find((s) => s.handle === "newborn")!;
@@ -19,18 +19,26 @@ test.beforeEach(({}, info) => test.skip(info.project.name !== "desktop", "what a
 
 type Rule = { allow: boolean; path: string };
 
-/** The rules robots.txt gives every crawler. */
-function rulesOf(txt: string): Rule[] {
-  const out: Rule[] = [];
-  let all = false;
+/** The rules robots.txt gives a crawler by its product token, as RFC 9309 reads groups: those of each group that names
+ * it, or of the groups for every crawler (*) when none does. */
+function rulesOf(txt: string, token = "*"): Rule[] {
+  const groups: { agents: string[]; rules: Rule[] }[] = [];
+  let open = false;
   for (const line of txt.split("\n").map((l) => l.replace(/#.*/, "").trim())) {
     const [k, ...v] = line.split(":");
     const key = k.trim().toLowerCase();
     const value = v.join(":").trim();
-    if (key === "user-agent") all = value === "*";
-    else if (all && (key === "allow" || key === "disallow") && value) out.push({ allow: key === "allow", path: value });
+    if (key === "user-agent") {
+      if (!open) groups.push({ agents: [], rules: [] });
+      groups.at(-1)!.agents.push(value.toLowerCase());
+      open = true;
+    } else if ((key === "allow" || key === "disallow") && groups.length) {
+      open = false;
+      if (value) groups.at(-1)!.rules.push({ allow: key === "allow", path: value });
+    }
   }
-  return out;
+  const named = groups.filter((g) => g.agents.includes(token.toLowerCase()));
+  return (named.length ? named : groups.filter((g) => g.agents.includes("*"))).flatMap((g) => g.rules);
 }
 
 /** Whether a crawler may fetch a path, as RFC 9309 says: of the rules that match, the longest wins, Allow on a tie. */
@@ -76,14 +84,41 @@ test("robots.txt keeps crawlers off the pinned code trees, commit pages and raw 
     `${code}/head/${big.folder!.split("/").map(enc).join("/")}`,
     `${code}/head/docs/commit/notes.md`,
     `${code}/decl/ErdosSwarm.Erdos1.erdos_1`,
-    `${code}/life-card/Life/Growth.lean`,
     "/sitemap.xml",
     `/sitemaps/s/${HOST}/big/code.xml`,
     "/opengraph-image",
+    // A swarm named "code", and an agent so named, keep their pages open: only a swarm's own code section is closed.
+    "/s/host.example/code",
+    "/s/host.example/code/tasks/t-0123456789",
+    "/s/host.example/code/agents/cc-x",
+    "/s/host.example/code/agents/cc-x/card/opengraph-image",
+    "/s/host.example/code/days/2026-12-01",
+    "/s/host.example/code/code/r/head/README.md",
+    `${big.base}/agents/code`,
+    `${big.base}/agents/code/card`,
+    `${big.base}/agents/code/card/opengraph-image`,
+    `${big.base}/agents/code/feed.xml`,
   ])
     expect(allowed(rules, path), `${path} is open to crawlers`).toBe(true);
-  for (const path of ["/v1/swarms", `/v1/lookup?handle=big&host=${HOST}`, "/api/live", `/api/host/${HOST}/big/entries`, `${code}/${sha}`, `${code}/${sha}/README.md`, `${code}/${sha.slice(0, 7)}/Life/Growth.lean`, `${code}/commit/${sha}`])
-    expect(allowed(rules, path), `${path} is closed to crawlers`).toBe(false);
+  const closed = [
+    "/v1/swarms",
+    `/v1/lookup?handle=big&host=${HOST}`,
+    "/api/live",
+    `/api/host/${HOST}/big/entries`,
+    `${code}/${sha}`,
+    `${code}/${sha}/README.md`,
+    `${code}/${sha.slice(0, 7)}/Life/Growth.lean`,
+    `${code}/commit/${sha}`,
+    "/s/host.example/code/code/r/0123abc/README.md",
+  ];
+  for (const path of [...closed, `${code}/life-card/Life/Growth.lean`]) expect(allowed(rules, path), `${path} is closed to crawlers`).toBe(false);
+  // A link preview draws a file's life card, and is kept off everything else closed to crawlers.
+  for (const bot of ["Twitterbot", "Slackbot", "facebookexternalhit", "LinkedInBot", "Discordbot"]) {
+    const preview = rulesOf(txt, bot);
+    expect(allowed(preview, `${code}/life-card/Life/Growth.lean`), `${bot} draws a life card`).toBe(true);
+    for (const path of [`${code}/head/README.md`, `${big.base}/agents/code/card/opengraph-image`]) expect(allowed(preview, path), `${bot}: ${path}`).toBe(true);
+    for (const path of closed) expect(allowed(preview, path), `${bot}: ${path} is closed`).toBe(false);
+  }
   expect(txt).toContain(`Sitemap: ${SITE}/sitemap.xml`);
 });
 
