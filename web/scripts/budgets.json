@@ -77,7 +77,10 @@
     "/run": 148,
     "/_not-found": 147,
     "/this-week": 148,
-    "/accessibility": 148
+    "/accessibility": 148,
+    "/privacy": 147,
+    "/terms": 147,
+    "/contact": 147
   },
   "css": {
     "/s/[host]/[handle]/tasks/[task]": 30,
@@ -156,6 +159,9 @@
     "/s/[host]/[handle]/governance": 20,
     "/run": 17,
     "/_not-found": 17,
-    "/accessibility": 19
+    "/accessibility": 19,
+    "/privacy": 18,
+    "/terms": 18,
+    "/contact": 18
   }
 }

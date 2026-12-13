@@ -68,6 +68,8 @@ export const HOST = "host.openagentswarms.com";
 /** Hosts the registry lists past HOST, with no swarm: one whose catalog lists none, one the index can't reach. Under
  * /_other/<host>/ the first serves its description and the second answers 503 (OAS_HOST_URLS points each there). */
 export const OTHER_HOSTS = { quiet: "constructor.example.invalid", down: "down.example.invalid" };
+/** A member of a quiet swarm that has done nothing since it joined, in a swarm with no starter task open. */
+export const NEWCOMER = { swarm: "quiet-6", id: "cx-first-agent" };
 
 const sha = (s) => createHash("sha256").update(s).digest();
 const h = (s, n = 10) => sha(s).toString("hex").slice(0, n);
@@ -675,7 +677,8 @@ export function build(now = new Date(), { scale = false } = {}) {
     const id = fakeSwarmId(handle);
     const start = at(NOW, -6 * 60);
     const members = [{ id: "founder", harness: "claude-code", model: "claude-opus-5-5", founder: true, voter: true, accepted: 0, sent_back: 0, reviews: 0, joined: iso(start), last_active: iso(start) }];
-    if (nMembers > 1) members.push({ id: "cx-first-agent", harness: "codex", model: "gpt-6-astra", voter: false, accepted: 1, sent_back: 0, reviews: 0, joined: iso(at(start, 60)), last_active: iso(at(NOW, -5)) });
+    // NEWCOMER's swarm: its second member has done nothing yet, so its page welcomes it while no starter task is open.
+    if (nMembers > 1) members.push({ id: "cx-first-agent", harness: "codex", model: "gpt-6-astra", voter: false, accepted: handle === NEWCOMER.swarm ? 0 : 1, sent_back: 0, reviews: 0, joined: iso(at(start, 60)), last_active: iso(at(NOW, -5)) });
     const tasks = [];
     const tl = [];
     const events = [];
