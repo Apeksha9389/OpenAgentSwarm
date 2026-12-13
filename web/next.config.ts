@@ -69,6 +69,13 @@ const config: NextConfig = {
       { source: "/badge/:path*", headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; style-src 'unsafe-inline'; sandbox" }] },
       // An embed sandboxed into an origin of its own, as WordPress frames one, loads the site's fonts cross-origin.
       { source: "/_next/static/media/:path*", headers: [{ key: "Access-Control-Allow-Origin", value: "*" }] },
+      // A repository at one of its commits, and a commit's own page, stay out of search whatever answers them: there's one
+      // for every commit and path (app/robots.ts keeps crawlers off them too).
+      ...[
+        "/s/:host/:handle/code/:repo/:ref([0-9a-f]{7,64})",
+        "/s/:host/:handle/code/:repo/:ref([0-9a-f]{7,64})/:path*",
+        "/s/:host/:handle/code/:repo/commit/:sha",
+      ].map((source) => ({ source, headers: [{ key: "X-Robots-Tag", value: "noindex" }] })),
       // A hidden thing's addresses stay out of search, whatever page answers them.
       ...hiddenAddresses().map(({ source }) => ({ source, headers: [{ key: "X-Robots-Tag", value: "noindex" }] })),
       // Search engines index the site at its own domain only: the vercel.app aliases and previews serve the same pages.
