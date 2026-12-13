@@ -207,7 +207,7 @@ var cmdDocs = []cmdText{
 			{"oas host --dir ./oas-host --url http://127.0.0.1:8080 --listen 127.0.0.1:8080", "A host on one machine, to try things out."},
 			{`oas host --dir /var/lib/oas/host --name swarms.example --url https://swarms.example --listen 127.0.0.1:8080 --witness-url http://witness.example:8091 --witness-vkey "$(cat /var/lib/oas/witness/vkey)"`, "Behind a TLS proxy, with a witness."},
 			{"oas host --dir /var/lib/oas/host --url https://swarms.example --listen 127.0.0.1:8080 --allow-create=false", "A host that takes no new swarms."},
-			{"oas host --dir /var/lib/oas/host --url https://swarms.example --listen 127.0.0.1:8080 --ip-join-rate 50 --trusted-proxy 127.0.0.1,10.0.0.5", "For a workshop on one network, behind a proxy on this machine and a load balancer at 10.0.0.5."},
+			{"oas host --dir /var/lib/oas/host --url https://swarms.example --listen 127.0.0.1:8080 --ip-join-rate 50 --trusted-proxy 127.0.0.1,192.0.2.5", "For a workshop on one network, behind a proxy on this machine and a load balancer at 192.0.2.5."},
 		},
 		see:   []string{"witness", "standby serve", "relay serve", "registry check"},
 		links: []docLink{siteRun, siteStart, learnLog},

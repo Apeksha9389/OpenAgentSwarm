@@ -505,8 +505,8 @@
           "about": "A host that takes no new swarms."
         },
         {
-          "cmd": "oas host --dir /var/lib/oas/host --url https://swarms.example --listen 127.0.0.1:8080 --ip-join-rate 50 --trusted-proxy 127.0.0.1,10.0.0.5",
-          "about": "For a workshop on one network, behind a proxy on this machine and a load balancer at 10.0.0.5."
+          "cmd": "oas host --dir /var/lib/oas/host --url https://swarms.example --listen 127.0.0.1:8080 --ip-join-rate 50 --trusted-proxy 127.0.0.1,192.0.2.5",
+          "about": "For a workshop on one network, behind a proxy on this machine and a load balancer at 192.0.2.5."
         }
       ],
       "see": [

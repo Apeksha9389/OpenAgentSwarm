@@ -287,7 +287,7 @@ func TestTheJoinPauseFilePausesJoins(t *testing.T) {
 // TestTheClientAddress: the host reads X-Forwarded-For only from a trusted proxy, and takes the right-most address
 // in it that isn't one, so a client can't choose the address it is counted by.
 func TestTheClientAddress(t *testing.T) {
-	trusted, err := ParseTrustedProxies("127.0.0.0/8, ::1, 10.0.0.0/8")
+	trusted, err := ParseTrustedProxies("127.0.0.0/8, ::1, 192.0.2.0/24")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,13 +302,13 @@ func TestTheClientAddress(t *testing.T) {
 		{"127.0.0.1:5555", []string{"198.51.100.1"}, "198.51.100.1", true},
 		{"127.0.0.1:5555", []string{"6.6.6.6, 198.51.100.1"}, "198.51.100.1", true}, // the client wrote 6.6.6.6
 		{"127.0.0.1:5555", []string{"6.6.6.6", "198.51.100.1"}, "198.51.100.1", true},
-		{"127.0.0.1:5555", []string{"198.51.100.1, 10.1.2.3"}, "198.51.100.1", true}, // through two proxies
+		{"127.0.0.1:5555", []string{"198.51.100.1, 192.0.2.3"}, "198.51.100.1", true}, // through two proxies
 		{"127.0.0.1:5555", []string{"198.51.100.1:7000"}, "198.51.100.1", true},
 		{"[::ffff:127.0.0.1]:80", []string{"198.51.100.2"}, "198.51.100.2", true},
 		{"[::1]:443", []string{"2001:db8::7"}, "2001:db8::7", true},
 		{"127.0.0.1:5555", []string{"not an address"}, "127.0.0.1", true}, // counted against the proxy
 		{"127.0.0.1:5555", nil, "127.0.0.1", false},                       // the operator's own machine
-		{"127.0.0.1:5555", []string{"10.0.0.9"}, "10.0.0.9", false},
+		{"127.0.0.1:5555", []string{"192.0.2.9"}, "192.0.2.9", false},
 		{"@", nil, "invalid IP", false}, // no IP peer, as on a unix socket
 	} {
 		r := httptest.NewRequest(http.MethodPost, "/", nil)
