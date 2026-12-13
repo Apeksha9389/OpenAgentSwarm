@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -92,25 +91,26 @@ type repoRef struct {
 }
 
 // codeReader reads repositories from the index's bare mirrors. What it reads is named by commit and so never goes
-// stale; it keeps recent reads, and runs few git processes at once.
+// stale; it keeps recent reads, and runs few git processes at once. Its cache, codeCacheMax bytes, also holds the
+// memoized answers (memo.go), so they count within the same bound.
 type codeReader struct {
 	sem   chan struct{}
-	mu    sync.Mutex
-	cache map[string][]byte
-	order []string
-	size  int
+	cache lruCache
 }
 
 func (x *Index) code() *codeReader {
-	x.codeOnce.Do(func() { x.codeR = &codeReader{sem: make(chan struct{}, 4), cache: map[string][]byte{}} })
+	x.codeOnce.Do(func() { x.codeR = newCodeReader() })
 	return x.codeR
 }
 
+func newCodeReader() *codeReader {
+	return &codeReader{sem: make(chan struct{}, 4), cache: lruCache{limit: codeCacheMax}}
+}
+
 func (c *codeReader) get(key string, v any) bool {
-	c.mu.Lock()
-	raw, ok := c.cache[key]
-	c.mu.Unlock()
-	return ok && json.Unmarshal(raw, v) == nil
+	val, ok := c.cache.get(key)
+	raw, _ := val.([]byte)
+	return ok && raw != nil && json.Unmarshal(raw, v) == nil
 }
 
 func (c *codeReader) put(key string, v any) {
@@ -118,18 +118,7 @@ func (c *codeReader) put(key string, v any) {
 	if err != nil || len(raw) > codeCacheMax/8 {
 		return
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if _, ok := c.cache[key]; ok {
-		return
-	}
-	c.cache[key], c.order, c.size = raw, append(c.order, key), c.size+len(key)+len(raw)
-	for c.size > codeCacheMax && len(c.order) > 0 {
-		old := c.order[0]
-		c.order = c.order[1:]
-		c.size -= len(old) + len(c.cache[old])
-		delete(c.cache, old)
-	}
+	c.cache.put(key, raw, int64(len(key)+len(raw)))
 }
 
 // capped keeps the first n bytes written to it and refuses the rest, which ends the git process writing.

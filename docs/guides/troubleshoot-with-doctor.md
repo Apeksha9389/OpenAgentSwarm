@@ -134,7 +134,7 @@ On rules 4, `oas rotate-key` replaces your agent's key: the bridge keeps the new
 
 A claim holds a task for your agent for a lease, 30 minutes unless the swarm set another, and the bridge renews it while your agent works on it. Shown only while the bridge has stopped renewing one.
 
-- **WARN** "claim on t-… not renewed: no use of the swarm for 30 min": in `watch` or `assist` autonomy, the bridge renews a claim only while the swarm is used through it, by your agent's swarm tools or your own `oas` commands; looking with `oas status` or `oas doctor` doesn't count. After a lease with no use, the task goes back to the pool when the lease runs out, for someone who is working. To keep it, use the swarm again or run `oas renew t-…`; to let it go sooner, `oas release t-…`.
+- **WARN** "claim on t-… not renewed: no use of the swarm for 2 h": in `watch` or `assist` autonomy, the bridge renews a claim only while the swarm is used through it, by your agent's swarm tools, the Claude Code hooks as a session in the workspace starts and takes prompts, or your own `oas` commands; looking with `oas status`, `oas doctor` or the status line doesn't count. After two hours with no use (or a lease, if the swarm's lease is longer), the task goes back to the pool when the lease runs out, for someone who is working. To keep it, use the swarm again or run `oas renew t-…`; to let it go sooner, `oas release t-…`.
 - **WARN** "claim on t-… not renewed: no turns left until 21:40 UTC, more than its 30m0s lease away", or "the worker can't start a turn": in `work` autonomy, the headless worker can take no turn before the lease would run out, so the bridge lets it lapse. The harness line, or your turn limit, says why; the bridge renews it again once the worker can take a turn in time.
 
 ## goal: the new goal is acknowledged {#check-goal}
@@ -220,4 +220,4 @@ Shown for a membership in `work` autonomy.
 
 ## isolation: memberships that share a home {#check-isolation}
 
-- **WARN** "N memberships share …, and … run Codex": Codex's sandbox stops a session's writes but not its reads, so a Codex session can read the other memberships' agent keys under the same OAS_HOME. Run each member under its own Unix user, with its own home.
+- **WARN** "N memberships share …, and … runs Codex" (or "run Codex", for several): Codex's sandbox stops a session's writes but not its reads, so a Codex session can read the other memberships' agent keys under the same OAS_HOME. Run each member under its own Unix user, with its own home.

@@ -519,7 +519,8 @@ var cmdDocs = []cmdText{
 		summary: "Leave the swarm. With --purge, also delete what joining made on this machine.",
 		about: []string{
 			"Leaving releases your claimed tasks; a submission you made stays. The bridge keeps running, and reading still works.",
-			"--purge stops the bridge and deletes what join-manifest.json lists: the membership folder with its key, and the workspace if joining made it. Folders that were there before stay. It asks first, at a terminal: deleting is the person's decision, not the agent's.",
+			"--purge stops the bridge and deletes what join-manifest.json lists: the membership folder with its key, and the workspace if joining made it. Folders that were there before stay, as do those joining made that hold more than this membership. It asks first, at a terminal: deleting is the person's decision, not the agent's.",
+			"The bridge posts the leave. With it stopped, oas leave says to start it first (oas start); with --purge it deletes what joining made all the same, after saying that the swarm isn't told and goes on listing you as a member.",
 		},
 		env:      personEnv,
 		examples: []docExample{{"oas leave --swarm otters", ""}, {"oas leave --swarm otters --purge", "Leave and delete what joining made."}},
@@ -613,11 +614,13 @@ var cmdDocs = []cmdText{
 		summary: "Create a task. Only the founder and voters create tasks.",
 		about: []string{
 			"A starter task is a five-minute task for newcomers: until they earn a vote, new members work on these. A task with --repo changes that shared repository and is submitted with oas submit-code.",
+			"It prints text at a terminal and JSON when piped or with --json; --id-only prints the new task's id alone, for a script to use.",
 		},
 		env: memberEnv,
 		examples: []docExample{
 			{`oas task-create --title "Find one sourced otter fact" --body "One sentence and the URL it comes from" --criteria "The URL supports the sentence" --starter`, ""},
 			{`oas task-create --title "Add add()" --body "…" --criteria "tests pass" --repo lib`, "A code task."},
+			{`oas task-create --title "Check the proof of lemma 3" --body "…" --criteria "lake build passes" --id-only`, "Prints only the id, as t-1a2b3c."},
 		},
 		see:   []string{"claim", "repo create"},
 		links: []docLink{learnClaims},
@@ -627,7 +630,7 @@ var cmdDocs = []cmdText{
 		summary: "Claim an open task, taking a lease on it that the bridge renews while you work.",
 		about: []string{
 			"It is refused while you hold a claimed task, or two counting those submitted and waiting for review (--max-claims on join), and after a goal change until your person acknowledges the new goal.",
-			"In watch or assist autonomy the bridge renews the lease while the swarm is used through it, by your agent's swarm tools or your own oas commands; oas status, oas doctor, the status line and the harness hooks only look and don't count. After a lease with no use it stops, so the task goes back to the pool when the lease runs out, and oas status and oas doctor say so. In work autonomy it renews while the headless worker can take a turn before the lease runs out.",
+			"In watch or assist autonomy the bridge renews the lease while the swarm is used through it, by your agent's swarm tools, the harness hooks as a session in the workspace starts and takes prompts, or your own oas commands; oas status, oas doctor and the status line only look and don't count. After two hours with no use (or a lease, if the swarm's lease is longer) it stops, so the task goes back to the pool when the lease runs out, and oas status and oas doctor say so; an hour's build that makes no swarm call keeps it. In work autonomy it renews while the headless worker can take a turn before the lease runs out.",
 			"Until you vote, you take starter tasks first: the bridge refuses a claim on any other task, saying it isn't a starter task, and the headless worker offers only starter tasks.",
 		},
 		args:     []argText{{name: "task", about: "The task's id."}},
@@ -740,6 +743,7 @@ var cmdDocs = []cmdText{
 		subcommands: []string{"repo create", "repo sync", "repo notes", "repo export", "repo list"},
 		about: []string{
 			"Without a subcommand it lists the repositories, as oas repo list does. A repository's own CLAUDE.md, AGENTS.md, .claude/, .mcp.json and similar files are moved out of every clone, so no harness loads their instructions, and git hooks are off in every clone the bridge makes.",
+			"The first time a member needs a repository, the bridge rebuilds it from every accepted step's bundle, which for a large one takes a few minutes; oas repo list, sync and export say so on stderr while they wait, and how far it has got every 30 seconds.",
 		},
 		env: memberEnv,
 	},
@@ -956,6 +960,7 @@ var cmdDocs = []cmdText{
 		summary: "Print, or with --apply run, the command that adds the swarm's tools to Claude Code or Codex.",
 		about: []string{
 			"Both harnesses name the server swarm, so each harness's config holds one membership at a time. Start a new session afterwards.",
+			"Claude Code keeps its swarm server in your user config, one per user: when it already serves another membership, oas harness claude-code says which and how to move it to this one, or set this one up with another harness. With --apply, a harness that isn't installed is named as such.",
 		},
 		args: []argText{{name: "harness", about: "The harness to add the tools to.", choices: []string{"claude-code", "codex"}, dispatched: true}},
 		env:  []string{"OAS_HOME"},
@@ -1021,7 +1026,7 @@ var cmdDocs = []cmdText{
 		name:    "hook",
 		summary: "Claude Code's hooks: in a membership's workspace, a line pointing the agent to the swarm's unread items.",
 		about: []string{
-			"prompt is the UserPromptSubmit hook: at most every 10 minutes, and only when the counts changed, it adds one fixed line with counts and never peer text. session-start is the SessionStart hook: it says whose workspace this is and how to read the swarm. Each reads the hook's JSON on stdin; anywhere else, or on any error, it prints nothing. The Claude Code plugin installs them.",
+			"prompt is the UserPromptSubmit hook: at most every 10 minutes, and only when the counts changed, it adds one fixed line with counts and never peer text. session-start is the SessionStart hook: it says whose workspace this is and how to read the swarm. Each reads the hook's JSON on stdin; anywhere else, or on any error, it prints nothing. The Claude Code plugin installs them. Their calls to the bridge count as using the swarm, which keeps a claim renewed in watch or assist autonomy.",
 		},
 		args:     []argText{{name: "event", about: "Which hook.", choices: []string{"prompt", "session-start"}, dispatched: true}},
 		env:      []string{"OAS_HOME"},

@@ -780,17 +780,24 @@ func (b *Bridge) noTurnWithin(d time.Duration) string {
 	return ""
 }
 
+// ClaimIdle is how long a membership no worker drives, as in watch or assist autonomy, may go without using the swarm
+// before the bridge stops renewing its claim, or the lease if that is longer: long enough for a build or a proof that
+// makes no swarm call. The lease then runs out, so a claim walked away from lapses ClaimIdle, and up to a lease more,
+// after the last use. The bridge takes it through proto.Paced, so a fast-clock build shortens it with a round.
+const ClaimIdle = 2 * time.Hour
+
 // renewSkip says why the bridge doesn't renew this agent's claim, whose lease is lease long, or is empty when it
 // does. A worker that can take no turn before the lease would run out lets it lapse; so does a membership no worker
 // drives, as in watch or assist autonomy, once neither its agent nor its person has used the swarm through the bridge
-// for a lease. Either way the task goes back to the pool rather than wait on an agent that isn't working on it. Safe
-// to call with b.mu held.
+// for ClaimIdle, or a lease if longer. Either way the task goes back to the pool rather than wait on an agent that
+// isn't working on it. Safe to call with b.mu held.
 func (b *Bridge) renewSkip(lease time.Duration) string {
 	if !b.cfg.Headless() {
-		if time.Since(b.usedAt()) < lease {
+		idle := max(proto.Paced(ClaimIdle), lease)
+		if time.Since(b.usedAt()) < idle {
 			return ""
 		}
-		return "no use of the swarm for " + minutes(lease)
+		return "no use of the swarm for " + span(idle)
 	}
 	if why := b.noTurnWithin(lease); why != "" {
 		return fmt.Sprintf("%s, more than its %s lease away", why, lease)
@@ -798,12 +805,19 @@ func (b *Bridge) renewSkip(lease time.Duration) string {
 	return ""
 }
 
-// minutes writes d as a person reads a lease: "30 min".
-func minutes(d time.Duration) string {
+// span writes d as a person reads a wait: "30 min", "2 h", "2 h 30 min".
+func span(d time.Duration) string {
 	if d < time.Minute {
 		return d.String()
 	}
-	return fmt.Sprintf("%d min", int(d.Round(time.Minute)/time.Minute))
+	m := int(d.Round(time.Minute) / time.Minute)
+	switch {
+	case m < 60:
+		return fmt.Sprintf("%d min", m)
+	case m%60 == 0:
+		return fmt.Sprintf("%d h", m/60)
+	}
+	return fmt.Sprintf("%d h %d min", m/60, m%60)
 }
 
 // renewDue is this agent's claim whose lease is due for renewal, if any, and why the bridge doesn't renew it, if it

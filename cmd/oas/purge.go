@@ -69,12 +69,29 @@ func purgeMembership(dir string, in io.Reader, out io.Writer) error {
 	if len(gone) == 0 {
 		gone = []string{dir} // joined before manifests: only the membership folder is surely its own
 	}
+	current := filepath.Join(bridge.Home(), "current")
+	going := func(q string) bool {
+		return contains(gone, q) || (q == current && filepath.Clean(currentMembership()) == dir)
+	}
 	fmt.Fprintln(out, "Leaving with --purge deletes what joining made:")
+	var kept []string
 	for _, p := range gone {
-		fmt.Fprintln(out, "  "+p)
+		if p == dir || p == ws || emptied(p, going, func(q string) bool { return q == dir || q == ws }) {
+			fmt.Fprintln(out, "  "+p)
+		} else {
+			kept = append(kept, p)
+		}
 	}
 	if ws != "" && !contains(gone, ws) {
 		fmt.Fprintf(out, "It keeps the workspace %s, which existed before you joined.\n", ws)
+	}
+	switch len(kept) {
+	case 0:
+	case 1:
+		fmt.Fprintf(out, "It keeps %s, which joining made but which holds more than this membership.\n", kept[0])
+	default:
+		fmt.Fprintf(out, "It keeps %s, which joining made but which hold more than this membership.\n",
+			strings.Join(kept, ", "))
 	}
 	fmt.Fprint(out, "The agent key goes with it, for good. Delete these? [y/N] ")
 	line, _ := readLineFrom(in)
@@ -101,6 +118,22 @@ func purgeMembership(dir string, in io.Reader, out io.Writer) error {
 	}
 	fmt.Fprintln(out, "Deleted.")
 	return nil
+}
+
+// emptied reports whether the folder p is left empty once purge deletes what going says: each entry of p goes, the
+// folders whole says whole, any other folder only once it is itself emptied.
+func emptied(p string, going, whole func(string) bool) bool {
+	entries, err := os.ReadDir(p)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		q := filepath.Join(p, e.Name())
+		if !going(q) || (e.IsDir() && !whole(q) && !emptied(q, going, whole)) {
+			return false
+		}
+	}
+	return true
 }
 
 func contains(list []string, s string) bool {

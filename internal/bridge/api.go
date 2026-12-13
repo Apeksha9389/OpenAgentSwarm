@@ -974,8 +974,9 @@ func (b *Bridge) api() http.Handler {
 var localPosts = map[string]bool{"/leave": true, "/vote-policy": true, "/goal-ack": true, "/repo/sync": true,
 	"/repo/export": true, "/fetch": true, "/fetch-submission": true, "/fetch-accepted": true}
 
-// PassiveHeader marks a call to the socket API that only looks, such as oas status, oas doctor, a status line or a
-// harness hook: it doesn't count as using the swarm, which keeps a claim renewed where no worker takes the turns.
+// PassiveHeader marks a call to the socket API that only looks, such as oas status, oas doctor or a status line, which
+// polls whether anyone works or not: it doesn't count as using the swarm, which keeps a claim renewed where no worker
+// takes the turns. The harness hooks send none, since they fire only while a session works in the workspace.
 const PassiveHeader = "OAS-Passive"
 
 // Client talks to a running bridge over its socket.
