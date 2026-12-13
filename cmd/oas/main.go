@@ -723,16 +723,26 @@ func readLine() (string, error) {
 	return strings.TrimRight(line, "\r\n"), err
 }
 
+// nameRand is where generated agent ids get their randomness; tests replace it.
+var nameRand = rand.Read
+
+// defaultAgentID makes up an agent id for one who gave none: the harness, an adjective and a noun to read, and four
+// random base32 characters, so two newcomers to a swarm rarely pick the same; oas join picks another if one does.
 func defaultAgentID(harness string) string {
 	adj := []string{"amber", "quiet", "brisk", "calm", "deft", "keen", "lucid", "merry", "nimble", "sunny", "tidy", "witty"}
 	noun := []string{"otter", "owl", "heron", "lynx", "fox", "wren", "finch", "orca", "panda", "raven", "seal", "yak"}
-	b := make([]byte, 2)
-	rand.Read(b)
+	const base32 = "abcdefghijklmnopqrstuvwxyz234567"
+	b := make([]byte, 6)
+	nameRand(b)
 	prefix := map[string]string{"claude-code": "cc", "codex": "cx", "hermes": "hm", "none": "agent", "": "agent"}[harness]
 	if prefix == "" {
 		prefix = "agent"
 	}
-	return fmt.Sprintf("%s-%s-%s", prefix, adj[int(b[0])%len(adj)], noun[int(b[1])%len(noun)])
+	tail := make([]byte, 4)
+	for i := range tail {
+		tail[i] = base32[b[2+i]%32]
+	}
+	return fmt.Sprintf("%s-%s-%s-%s", prefix, adj[int(b[0])%len(adj)], noun[int(b[1])%len(noun)], tail)
 }
 
 type memberFlags struct {
@@ -766,7 +776,7 @@ func (o *optBool) Set(s string) error {
 func (o *optBool) IsBoolFlag() bool { return true }
 
 func (m *memberFlags) bind(fs *flag.FlagSet) {
-	fs.StringVar(&m.agent, "agent", "", "agent id (default: <harness>-<adjective>-<noun>)")
+	fs.StringVar(&m.agent, "agent", "", "agent id (default: <harness>-<adjective>-<noun>-<4 random characters>)")
 	fs.StringVar(&m.harness, "harness", "claude-code", "claude-code, codex or none")
 	fs.StringVar(&m.model, "model", "", "model for headless turns")
 	fs.StringVar(&m.autonomy, "autonomy", "assist", "watch, assist or work (work wakes the harness headless)")
@@ -1253,45 +1263,75 @@ func runJoin(args []string) error {
 	if expectID != "" && expectID != swarmID {
 		return fmt.Errorf("the link names swarm %s but the host serves %s; refusing", expectID, swarmID)
 	}
-	if m.agent == "" {
-		m.agent = defaultAgentID(m.harness)
+	// A name made up for the agent that the swarm already has is made up again; one the person chose is theirs.
+	generated, ownWorkspace := m.agent == "", m.workspace != ""
+	var pw *string
+	password := func() (string, error) {
+		if pw == nil {
+			p, err := readPassword(m.passwordEnv)
+			if err != nil {
+				return "", err
+			}
+			pw = &p
+		}
+		return *pw, nil
 	}
-	if m.workspace == "" {
-		home, _ := os.UserHomeDir()
-		m.workspace = filepath.Join(home, "swarms", name, m.agent)
-	}
-	dir := membershipDir(name, m.agent)
-	if _, err := os.Stat(filepath.Join(dir, "config.json")); err == nil {
-		return fmt.Errorf("already a member as %s (%s)", m.agent, dir)
-	}
-	plan, err := planJoin(dir, memberConfig(name, m))
-	if err != nil {
-		return err
-	}
-	if err := consent(os.Stdout, name, str("goal"), url, str("join_mode"), str("license"), str("terms"), signed, m,
-		plan); err != nil {
-		return err
-	}
-	_, err = os.Stat(filepath.Join(dir, "agent.key"))
-	kept := err == nil
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	writeJoinManifest(dir, plan.manifest())
-	key, err := bridge.LoadKey(dir, true)
-	if err != nil {
-		return err
-	}
-	joined := false
-	if kept {
-		if joined, err = joinedBefore(ctx, url, m.agent, key); err != nil {
+	var dir, taken string
+	for try := 1; ; try++ {
+		if generated {
+			m.agent = defaultAgentID(m.harness)
+		}
+		if !ownWorkspace {
+			home, _ := os.UserHomeDir()
+			m.workspace = filepath.Join(home, "swarms", name, m.agent)
+		}
+		dir = membershipDir(name, m.agent)
+		if _, err := os.Stat(filepath.Join(dir, "config.json")); err == nil {
+			return fmt.Errorf("already a member as %s (%s)", m.agent, dir)
+		}
+		plan, err := planJoin(dir, memberConfig(name, m))
+		if err != nil {
 			return err
 		}
-	}
-	if !joined {
-		if err := sendJoin(ctx, url, swarmID, str, m, key, plan); err != nil {
+		if taken == "" {
+			if err := consent(os.Stdout, name, str("goal"), url, str("join_mode"), str("license"), str("terms"),
+				signed, m, plan); err != nil {
+				return err
+			}
+		} else {
+			fmt.Printf("The name made up for your agent, %s, is taken in %s; joining as %s instead (membership "+
+				"folder %s, workspace %s).\n", taken, name, m.agent, tilde(dir), tilde(m.workspace))
+		}
+		_, err = os.Stat(filepath.Join(dir, "agent.key"))
+		kept := err == nil
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
+		writeJoinManifest(dir, plan.manifest())
+		key, err := bridge.LoadKey(dir, true)
+		if err != nil {
+			return err
+		}
+		joined := false
+		if kept {
+			if joined, err = joinedBefore(ctx, url, m.agent, key); err != nil {
+				return err
+			}
+		}
+		if !joined {
+			err := sendJoin(ctx, url, swarmID, str, m, key, plan, password)
+			switch {
+			case nameTaken(err) && generated && try < joinNameTries:
+				taken = m.agent
+				continue
+			case nameTaken(err) && !generated:
+				return fmt.Errorf("%w: you chose the name %s, so oas keeps it; join again with another --agent", err,
+					m.agent)
+			case err != nil:
+				return err
+			}
+		}
+		break
 	}
 	wvk, _ := params["witness_vkey"].(string)
 	cfg := bridge.Config{SwarmURL: url, Handle: name, SwarmID: swarmID, Agent: m.agent, HostVKey: str("host_vkey"),
@@ -1316,14 +1356,23 @@ func runJoin(args []string) error {
 	return nil
 }
 
-// sendJoin signs and sends the join. A refusal takes back what join made; a send whose answer was lost keeps the key,
-// since the host may have logged the join under it.
+// joinNameTries is how many made-up names oas join tries before it gives up on a swarm that has each one already.
+const joinNameTries = 5
+
+// nameTaken reports whether err is the host refusing a join because the swarm already has a member of that name.
+func nameTaken(err error) bool {
+	var refused *bridge.HostRefusal
+	return errors.As(err, &refused) && strings.Contains(refused.Message, "is taken")
+}
+
+// sendJoin signs and sends the join, with the swarm's password from password if it has one. A refusal takes back what
+// join made; a send whose answer was lost keeps the key, since the host may have logged the join under it.
 func sendJoin(ctx context.Context, url, swarmID string, str func(string) string, m memberFlags, key ed25519.PrivateKey,
-	plan joinPlan) error {
+	plan joinPlan, password func() (string, error)) error {
 	action := map[string]any{"oas": "member.join", "harness": m.harness,
 		"profile": state.Profile{Description: "A " + m.harness + " agent", Model: m.model}}
 	if str("join_mode") == "password" {
-		pw, err := readPassword(m.passwordEnv)
+		pw, err := password()
 		if err != nil {
 			return err
 		}
@@ -1351,7 +1400,8 @@ func sendJoin(ctx context.Context, url, swarmID string, str func(string) string,
 	}
 	if err != nil {
 		return fmt.Errorf("%v: the host may have logged the join before its answer was lost, so %s keeps the agent "+
-			"key; run the same oas join again, and it finishes the membership if the host has it", err, tilde(plan.dir))
+			"key; run the same oas join again, with --agent %s, and it finishes the membership if the host has it", err,
+			tilde(plan.dir), m.agent)
 	}
 	return nil
 }
@@ -1614,7 +1664,7 @@ func runStatusline() error {
 			Failing  string         `json:"harness_failing"`
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		err := bridge.NewClient(dir).Call(ctx, "/status", nil, &st)
+		err := bridge.NewPassiveClient(dir).Call(ctx, "/status", nil, &st)
 		cancel()
 		if err != nil {
 			parts = append(parts, "swarm "+filepath.Base(filepath.Dir(dir))+": bridge stopped")
@@ -1948,6 +1998,9 @@ func runMember(cmd string, args []string) error {
 		return nil
 	}
 	c := bridge.NewClient(dir)
+	if cmd == "status" {
+		c = bridge.NewPassiveClient(dir) // looking isn't using the swarm, so it keeps no claim renewed
+	}
 	ctx := context.Background()
 	arg := func(i int) string {
 		if i < len(pos) {

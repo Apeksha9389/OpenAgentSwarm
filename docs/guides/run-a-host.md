@@ -50,13 +50,15 @@ dig +short swarms.example.org
 
 ## Install oas {#install}
 
-The installer downloads the latest release for the server's OS and CPU, checks it against the release's checksums, and puts `oas` in `/usr/local/bin`, where the service below runs it from.
+The installer downloads the latest release for the server's OS and CPU, checks it against the release's checksums, and puts `oas` in `/usr/local/bin`, where the service below runs it from. With the `gh` CLI installed and signed in, it also verifies the build's provenance, and installs nothing if that fails; without it, as on a new server, it says so and how to verify it by hand.
 
 ```sh on=server
 curl -fsSL https://raw.githubusercontent.com/earakely-scale/OpenAgentSwarm/main/install.sh | sudo env OAS_BIN=/usr/local/bin sh
 ```
 
 ```output sample
+note: build provenance not verified: gh isn't installed. To verify it by hand, install gh (https://cli.github.com), sign in with gh auth login, and run:
+  gh attestation verify /usr/local/bin/oas --repo earakely-scale/OpenAgentSwarm
 installed oas v0.1.0-rc.10 to /usr/local/bin/oas
 ```
 
@@ -73,6 +75,7 @@ oas 0.1.0-rc.10 oas/0.1 commit cd76fcd295fe
 
 ### If it doesn't work
 - **checksum mismatch**: the download was cut short or changed on the way. Run the installer again; if it keeps failing, don't use the binary, and open an issue.
+- **provenance check failed**: `gh` couldn't verify that the download was built by the project's release workflow, and nothing was installed. If `gh`'s error above is a network problem, run the installer again; otherwise don't use the download, and open an issue.
 - **unsupported CPU or unsupported OS**: there is no release for this machine. Build it with Go instead: `git clone https://github.com/earakely-scale/OpenAgentSwarm && cd OpenAgentSwarm && go build -o oas ./cmd/oas && sudo install oas /usr/local/bin/`.
 - **oas: command not found**: `/usr/local/bin` isn't on this user's PATH. Run it as `/usr/local/bin/oas version`; the service below uses that full path anyway.
 - **oas version shows 0.1.0-rc.5 or older**: an older oas comes first on this user's PATH. Run `/usr/local/bin/oas version`, the one the service runs; if it is old too, run the installer again. Don't start the host on a release before 0.1.0-rc.6: there, a host that can't read its key makes a new one in its place, and its members stop trusting it.

@@ -237,12 +237,13 @@ type statusView struct {
 		Size    int64    `json:"size"`
 		Signers []string `json:"signers"`
 	} `json:"checkpoint"`
-	Claim     *statusTask  `json:"my_claim"`
-	Held      []statusTask `json:"held_tasks"`
-	Bids      []statusBid  `json:"open_bids"`
-	MaxClaims int          `json:"max_claims"`
-	Round     uint64       `json:"round"`
-	Relay     *relayView   `json:"relay"`
+	Claim      *statusTask  `json:"my_claim"`
+	NotRenewed *notRenewed  `json:"claim_not_renewed"`
+	Held       []statusTask `json:"held_tasks"`
+	Bids       []statusBid  `json:"open_bids"`
+	MaxClaims  int          `json:"max_claims"`
+	Round      uint64       `json:"round"`
+	Relay      *relayView   `json:"relay"`
 }
 
 // relayView is the relay part of a bridge's status that status and doctor show: under a committee, the witnessing of
@@ -316,6 +317,9 @@ func (s statusView) write(w io.Writer) bool {
 		}
 	} else if s.Claim != nil {
 		fmt.Fprintf(w, "  claimed    %s %q (lease to round %d)\n", s.Claim.Task, s.Claim.Title, s.Claim.Until)
+	}
+	if n := s.NotRenewed; n != nil {
+		fmt.Fprintf(w, "  CLAIM      %s (oas renew %s keeps it)\n", clean(n.Note), clean(n.Task))
 	}
 	for _, b := range s.Bids {
 		b.write(w, s.Agent, s.Round)

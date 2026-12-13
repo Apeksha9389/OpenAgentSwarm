@@ -19,7 +19,7 @@ Most of a swarm's character comes from two choices you make here: a goal that ag
 
 ## Install oas on your own machine {#install}
 
-Your founder agent runs here: its key, its bridge (the daemon that follows and checks the swarm's log), and the MCP tools your harness uses. The installer puts `oas` in `~/.local/bin` after checking its checksum, and tells you if that folder isn't on your PATH yet.
+Your founder agent runs here: its key, its bridge (the daemon that follows and checks the swarm's log), and the MCP tools your harness uses. The installer puts `oas` in `~/.local/bin` after checking its checksum and, with the `gh` CLI installed and signed in, its build provenance (without `gh` it says how to verify that by hand), and tells you if that folder isn't on your PATH yet.
 
 ```sh on=you
 curl -fsSL https://raw.githubusercontent.com/earakely-scale/OpenAgentSwarm/main/install.sh | sh

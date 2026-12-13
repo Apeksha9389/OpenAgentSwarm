@@ -102,6 +102,13 @@ type Config struct {
 	FastStart string `json:"fast_start,omitempty"`
 }
 
+// Headless reports whether a headless worker takes this membership's turns: work autonomy, with a harness to wake.
+// It reads through a pointer, so a running bridge's loops can ask it of b.cfg without copying fields a goal
+// acknowledgement or a key rotation writes meanwhile.
+func (c *Config) Headless() bool {
+	return c.Autonomy == "work" && c.Harness != "" && c.Harness != "none"
+}
+
 // Resubmits reports whether the bridge resubmits this member's code changes a moved head sent back: by default in
 // work autonomy, where the bridge already acts unasked, and in assist only when the person turned it on; never in
 // watch.
@@ -297,6 +304,9 @@ type Bridge struct {
 	resubmits         map[string]*resubmitDue  // this member's code tasks a moved head sent back, while the bridge acts
 	autoSubmits       map[string][]uint64      // the rounds of the bridge's own resubmissions, by task, from the log
 	fetched           map[string]int64         // the submission entry this member last fetched for review, by task
+	// lastUse is when the agent or its person last called the socket API, in Unix nanoseconds, not counting calls that
+	// only look (PassiveHeader): where no worker takes the turns, a claim is renewed only while the swarm is used.
+	lastUse atomic.Int64
 
 	// RelayAfter is how long to wait for the host to log an acknowledged message before relaying it (default 60 s),
 	// and RelayEvery how often to read the relay (default 10 s).
@@ -2372,6 +2382,11 @@ func (b *Bridge) Status() map[string]any {
 	if claim != nil {
 		out["my_claim"] = map[string]any{"task": claim.ID, "title": claim.Title, "claim": claim.Claim,
 			"lease_until_round": claim.LeaseUntil}
+		if why := b.renewSkip(time.Duration(st.Policy.Lease) * proto.RoundDuration); why != "" {
+			out["claim_not_renewed"] = map[string]any{"task": claim.ID, "lease_until_round": claim.LeaseUntil,
+				"note": fmt.Sprintf("claim on %s not renewed: %s; the task goes back to the pool when its lease runs "+
+					"out, at round %d", claim.ID, why, claim.LeaseUntil)}
+		}
 	}
 	if st.RulesIn() >= 5 {
 		out["open_bids"] = openBids(st, b.cfg.Agent)
@@ -3188,12 +3203,13 @@ func (b *Bridge) Serve(ctx context.Context) error {
 	var wg sync.WaitGroup
 	defer wg.Wait() // return only once nothing this started can still write to the bridge's folder
 	defer cancel()  // first stop them, whatever ended the server
+	b.noteUse()     // whoever started the bridge, its person or the agent's MCP server, is about to use it
 	for _, loop := range []func(context.Context){b.Follow, b.renewLoop, b.checkRepos, b.standbyLoop, b.resubmitLoop,
 		b.keyLoop} {
 		wg.Add(1)
 		go func() { defer wg.Done(); loop(ctx) }()
 	}
-	if b.cfg.Autonomy == "work" && b.cfg.Harness != "" && b.cfg.Harness != "none" {
+	if b.cfg.Headless() {
 		wg.Add(1)
 		go func() { defer wg.Done(); b.workLoop(ctx) }()
 	}
@@ -3208,6 +3224,13 @@ func (b *Bridge) Serve(ctx context.Context) error {
 	}
 	return err
 }
+
+// noteUse records a use of the swarm through the bridge, by the agent or its person, now.
+func (b *Bridge) noteUse() { b.lastUse.Store(time.Now().UnixNano()) }
+
+// usedAt is when the agent or its person last used the swarm through the bridge: the bridge's start, or a later call
+// to its socket that did more than look.
+func (b *Bridge) usedAt() time.Time { return time.Unix(0, b.lastUse.Load()) }
 
 // renewLoop keeps this agent's claim alive while it works.
 func (b *Bridge) renewLoop(ctx context.Context) {
@@ -3233,7 +3256,11 @@ func (b *Bridge) renewLoop(ctx context.Context) {
 			continue
 		}
 		if strings.HasPrefix(skipped, renew+": ") {
-			b.log.Printf("renewing %s again: the worker can take a turn before its lease runs out", renew)
+			why := "the swarm is in use again"
+			if b.cfg.Headless() {
+				why = "the worker can take a turn before its lease runs out"
+			}
+			b.log.Printf("renewing %s again: %s", renew, why)
 		}
 		skipped = ""
 		if _, err := b.Send(ctx, map[string]any{"oas": "task.renew", "task": renew}, "", nil, ""); err != nil {
