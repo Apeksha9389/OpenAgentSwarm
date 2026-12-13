@@ -20,7 +20,8 @@ A host is added by pull request. Each entry is:
 - `name` and `operator` are required; `operator` is who answers for the host.
 - `added` is the day the entry was added, `YYYY-MM-DD`.
 
-CI checks the file with `oas registry check registry/hosts.json`. Before you open the pull request, also run
+CI checks the file with `oas registry check registry/hosts.json`, in a job of its own that answers in a couple of
+minutes once a maintainer lets CI run on your pull request. Before you open the pull request, also run
 `oas registry check --online registry/hosts.json`, which fetches each host's `/.well-known/oas-host.json` and
 `/.well-known/ai-catalog.json` and fails on a host that doesn't serve both.
 

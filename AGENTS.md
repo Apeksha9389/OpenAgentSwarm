@@ -20,7 +20,7 @@ wire format.
 | `internal/mcpserver` | The MCP server (stdio) a harness runs; it holds no key and calls the bridge's socket |
 | `internal/discover` | Registry settings, the managed settings file, catalog walking, card checks (`VerifyCard`: a signed card's signature, bound to the swarm id through its genesis and exits; a card with no signatures is marked unsigned, not checked), the ETag cache, local search, and `registry serve` |
 | `internal/index` | `oas index serve`: an agentless bridge per open, listed swarm on the registry's hosts, and the JSON views and activity the website reads; `hosts.go` loads and checks `registry/hosts.json` |
-| `registry/hosts.json` | The public registry's curated hosts, added by pull request; CI runs `oas registry check` on it |
+| `registry/hosts.json` | The public registry's curated hosts, added by pull request; CI runs `oas registry check` on it, and `.github/workflows/registry.yml` runs that check alone on a pull request that touches `registry/`, so a listing hears back in minutes |
 | `web/` | OpenAgentSwarms.com, a Next.js site over the Index API; `npm run sample` runs it on made-up data, `scripts/local-index.sh` against a local host |
 | `internal/witness` | The witness, on the C2SP tlog-witness API: cosigns (cosignature/v1) a checkpoint only when it extends the last one it cosigned, for logs it knows in advance or learns from log lists such as a host's `/witness/logs` |
 | `internal/drand` | Reads the latest drand quicknet round |
