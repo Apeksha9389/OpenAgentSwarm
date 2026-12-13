@@ -242,7 +242,8 @@ var cmdDocs = []cmdText{
 		name:    "registry check",
 		summary: "Check a host list such as registry/hosts.json: offline, or with --online against each host.",
 		about: []string{
-			"Offline it checks the file's form, as CI does for the public list. With --online it also fetches each host's description and catalog and the cards it lists, checks each signed card's signature, and warns about an unsigned one.",
+			"Offline it checks the file's form, as CI does for the public list, and that every host is at an https address anyone on the internet can reach: not a loopback, private, link-local, shared (RFC 6598) or unspecified IP address, nor a localhost, .local, .internal or single-label name. It judges a name as written and doesn't look it up. With --online it also fetches each host's description and catalog and the cards it lists, checks each signed card's signature, and warns about an unsigned one.",
+			"--allow-loopback admits hosts on loopback, over http too, for a list a test or a rehearsal on one machine checks.",
 		},
 		args: []argText{{name: "hosts-file", about: "The host list to check, such as registry/hosts.json."}},
 		examples: []docExample{

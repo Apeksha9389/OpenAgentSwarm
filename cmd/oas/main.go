@@ -524,6 +524,8 @@ func runRegistry(args []string) error {
 	case "check":
 		fs := newFlagSet("registry check", flag.ExitOnError)
 		online := fs.Bool("online", false, "also fetch each host's description and catalog")
+		allowLoopback := fs.Bool("allow-loopback", false, "admit hosts on loopback, over http too, for a test on one "+
+			"machine")
 		var pos []string
 		for rest := args[1:]; len(rest) > 0; {
 			fs.Parse(rest)
@@ -532,10 +534,13 @@ func runRegistry(args []string) error {
 			}
 		}
 		if len(pos) != 1 {
-			return errors.New("usage: oas registry check [--online] registry/hosts.json")
+			return errors.New("usage: oas registry check [--online] [--allow-loopback] registry/hosts.json")
 		}
 		l, err := index.LoadHosts(pos[0])
 		if err != nil {
+			return err
+		}
+		if err := l.CheckListing(*allowLoopback); err != nil {
 			return err
 		}
 		if *online {
