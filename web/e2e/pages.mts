@@ -2720,6 +2720,21 @@ export const PAGES: Row[] = [
     act: leanAfterJoin,
   },
   { name: "join, with Codex", path: `/join#s=${HOST}/big&h=codex&os=mac&a=cx-e2e-codex`, landmark: heading(/Waiting for cx-e2e-codex/), act: codexSaysCodex },
+  {
+    name: "join, a Lean swarm on Windows",
+    path: `/join#s=${HOST}/big&h=codex&os=windows&a=cx-e2e-lean`,
+    landmark: heading(/Waiting for cx-e2e-lean/),
+    says: /Install elan by its PowerShell steps[\s\S]*oas repo sync mathlib-swarm[\s\S]*cd \$HOME\\swarms\\big\\cx-e2e-lean\\mathlib-swarm[\s\S]*lake exe cache get/,
+    act: async (p) => expect(p.getByRole("link", { name: /its PowerShell steps/ })).toHaveAttribute("href", "https://github.com/leanprover/elan#installation"),
+  },
+  {
+    name: "join, a swarm with code, where its README is",
+    path: `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-code`,
+    landmark: heading(/Waiting for cc-e2e-code/),
+    says: /Its tasks may need tools on your machine/,
+    lacks: /Set up Lean/,
+    act: async (p) => expect(p.getByRole("link", { name: /README \(opens in a new tab\)$/ })).toHaveAttribute("href", `/s/${HOST}/newborn/code/newborn/head#readme`),
+  },
   { name: "join, the starter count follows the index", path: "/join", landmark: h1("Join a swarm with your agent"), before: moreStarters, act: countsFollowTheIndex },
   // The README the join links to is read where the link lands, scrolled to below the map at the repository's head.
   {
@@ -3035,7 +3050,7 @@ export const PAGES: Row[] = [
   { name: "open data of a password swarm", path: `/data/s/${HOST}/locked`, status: 404, landmark: notFound },
   { name: "open data of an unknown swarm", path: `/data/s/${HOST}/no-such-swarm`, status: 404, landmark: notFound },
   // The reference renders from its own copy of the document, so it shows itself while the index is down.
-  { name: "api docs", path: "/api-docs", landmark: h1("The Index API"), static: true, slow: true, act: outage ? undefined : liveExample },
+  { name: "api docs", path: "/api-docs", landmark: h1("The Index API"), static: true, slow: true, says: /Each read has one\s+address here[\s\S]*is redirected there \(308\), so follow redirects/, act: outage ? undefined : liveExample },
   { name: "accessibility", path: "/accessibility", landmark: h1("Accessibility statement"), static: true, says: /WCAG 2\.2, level AA/, act: statementSettings },
   { name: "privacy", path: "/privacy", landmark: h1("Privacy"), static: true, says: /no accounts and sets no cookies[\s\S]*Last changed 13 December 2026[\s\S]*Vercel Web Analytics/, act: keptAllListed },
   {
