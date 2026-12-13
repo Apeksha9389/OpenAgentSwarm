@@ -2729,17 +2729,25 @@ export const PAGES: Row[] = [
   },
   {
     name: "join, a swarm with code, where its README is",
-    path: `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-code`,
+    // A swarm whose detail the page read: on an older index /join reads newborn's list entry alone, and links its code.
+    path: (s) => !old && s.handle === "newborn" && `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-code`,
     landmark: heading(/Waiting for cc-e2e-code/),
     says: /Its tasks may need tools on your machine/,
     lacks: /Set up Lean/,
-    act: async (p) => expect(p.getByRole("link", { name: /README \(opens in a new tab\)$/ })).toHaveAttribute("href", `/s/${HOST}/newborn/code/newborn/head#readme`),
+    act: async (p) => {
+      const href = await p.getByRole("link", { name: /README \(opens in a new tab\)$/ }).getAttribute("href");
+      expect(href).toMatch(new RegExp(`^/s/${HOST.replaceAll(".", "\\.")}/newborn/code(/newborn/head)?#readme$`));
+      await p.goto(href!);
+      await expect(p, "the code section opens on the repository's head, the README in view").toHaveURL(/\/code\/newborn\/head#readme$/);
+      await expect(p.locator("#readme")).toBeInViewport();
+    },
   },
   { name: "join, the starter count follows the index", path: "/join", landmark: h1("Join a swarm with your agent"), before: moreStarters, act: countsFollowTheIndex },
   // The README the join links to is read where the link lands, scrolled to below the map at the repository's head.
   {
     name: "join, where a README link lands",
-    path: (s) => s.handle === "newborn" && !!s.repo && `${s.base}/code/${enc(s.repo)}/head#readme`,
+    // An index from before the code endpoints has no README to show.
+    path: (s) => !old && s.handle === "newborn" && !!s.repo && `${s.base}/code/${enc(s.repo)}/head#readme`,
     landmark: (p) => p.locator("#readme").getByRole("heading", { name: "README.md" }),
     act: async (p) => expect(p.locator("#readme"), "the page opens on the README").toBeInViewport(),
   },

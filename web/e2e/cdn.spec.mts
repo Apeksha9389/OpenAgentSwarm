@@ -137,7 +137,8 @@ test("what a browser and the CDN keep follows the read's class; a 503 and an err
 test("every class keeps what its rule says", async () => {
   const { keeping } = await v1Query();
   expect(keeping(200, "public, max-age=3600", true), "named by a commit, never changing").toEqual({ cacheControl: "public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400", cdn: "max-age=3600, stale-while-revalidate=86400" });
-  expect(keeping(200, "public, max-age=1", true), "a search still counting, kept as briefly as the index says").toEqual({ cacheControl: "public, max-age=1, s-maxage=1, stale-while-revalidate=30", cdn: "max-age=1, stale-while-revalidate=30" });
+  expect(keeping(200, "public, max-age=1", true), "a search still counting, kept as briefly as the index says").toEqual({ cacheControl: "public, max-age=1, s-maxage=1", cdn: "max-age=1" });
+  expect(keeping(200, "public, max-age=0", false), "the index's readiness, never kept").toEqual({ cacheControl: "public, max-age=0, s-maxage=0", cdn: "max-age=0" });
   for (const status of [429, 500, 502, 503, 504]) expect(keeping(status, "public, max-age=5", false), `${status}`).toEqual({ cacheControl: "no-store" });
 });
 

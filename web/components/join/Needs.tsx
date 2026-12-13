@@ -2,8 +2,9 @@ import { Cmd } from "@/components/Cmd";
 import { checkoutPath, LEAN_SETUP } from "@/lib/leanSetup";
 import type { OS } from "@/lib/onboard";
 
-/** Where a swarm's README is read: below the map at its first repository's head, else its code section's first page. */
-export const readmeHref = (base: string, repo?: string) => (repo ? `${base}/code/${encodeURIComponent(repo)}/head#readme` : `${base}/code`);
+/** Where a swarm's README is read: below the map at its first repository's head, which its code section opens on, the
+ * fragment kept through the redirect when the repository isn't known here. */
+export const readmeHref = (base: string, repo?: string) => `${base}/code${repo ? `/${encodeURIComponent(repo)}/head` : ""}#readme`;
 
 /**
  * A Lean swarm's one-time setup, after joining, in the order that works: elan, then the membership's clone of the

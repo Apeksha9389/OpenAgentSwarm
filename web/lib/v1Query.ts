@@ -115,9 +115,9 @@ export function keeping(status: number, said: string | null, heavy: boolean): { 
   if (status !== 200) return keep(5, 5);
   const age = Number(/max-age=(\d+)/.exec(said ?? "")?.[1] ?? 5);
   // One the index names by a commit (an hour) never changes; one it says to keep less than its five seconds (a search
-  // still counting) is kept that long.
+  // still counting, its readiness) is kept that long and never served stale.
   if (age >= 3600) return keep(3600, 3600, 86400);
-  if (age < 5) return keep(age, age, 30);
+  if (age < 5) return keep(age, age);
   // A repository's or the search index's read is costly and changes only when a change is accepted: shared caches keep
   // it half a minute, as the pages keep theirs; a read from memory five seconds, as the index says.
   return heavy ? keep(5, 30, 300) : keep(5, 5, 30);

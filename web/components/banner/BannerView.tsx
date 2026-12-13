@@ -52,6 +52,7 @@ export function BannerView({ banner }: { banner: Banner }) {
       const main = document.querySelector("main");
       if (main) {
         main.tabIndex = -1;
+        main.style.outline = "none";
         main.focus({ preventScroll: true });
       }
     }
