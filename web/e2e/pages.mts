@@ -3347,10 +3347,12 @@ export const PAGES: Row[] = [
   { name: "a file's life, played", path: (s) => s.handle === "big" && code(s, LIFE.growth), landmark: tab("Code"), old: 404, act: fileLife, slow: true },
   { name: "a file's life, pinned between its changes", path: (s) => !!s.lifePinned && `${s.base}/code/${enc(s.repo!)}/${s.lifePinned.sha}/${LIFE.growth}`, landmark: tab("Code"), old: 404, act: fileLifePinned },
   { name: "a file of one change, its life", path: (s) => s.handle === "big" && code(s, LIFE.once), landmark: tab("Code"), old: 404, act: fileLifeOnce },
-  { name: "a file's life from where it moved", path: (s) => s.handle === "big" && `${code(s, LIFE.moved)}#life`, landmark: lifePlayer, old: 404, act: lifeStarts(/^Moved here from Life\/Old\.lean, keeping \d+ lines; \d+ lines? its own\./) },
-  { name: "a file's life longer than the index lists", path: (s) => s.handle === "big" && `${code(s, LIFE.long)}#life`, landmark: lifePlayer, old: 404, act: lifeLonger },
-  { name: "a file's life through its deletion", path: (s) => s.handle === "big" && `${code(s, LIFE.again)}#life`, landmark: lifePlayer, old: 404, act: lifeAgain },
-  { name: "a file's life whose earliest listed change adds a line past its 200th", path: (s) => s.handle === "big" && `${code(s, LIFE.root)}#life`, landmark: lifePlayer, old: 404, act: lifeAddsPastShown },
+  // Opened at #life, the file's latest change sits partly under the sticky bars, which axe's target size then counts
+  // against its link some runs and not others; the code rows above check that line whole.
+  { name: "a file's life from where it moved", path: (s) => s.handle === "big" && `${code(s, LIFE.moved)}#life`, landmark: lifePlayer, old: 404, axeSkips: ".latest-commit", act: lifeStarts(/^Moved here from Life\/Old\.lean, keeping \d+ lines; \d+ lines? its own\./) },
+  { name: "a file's life longer than the index lists", path: (s) => s.handle === "big" && `${code(s, LIFE.long)}#life`, landmark: lifePlayer, old: 404, axeSkips: ".latest-commit", act: lifeLonger },
+  { name: "a file's life through its deletion", path: (s) => s.handle === "big" && `${code(s, LIFE.again)}#life`, landmark: lifePlayer, old: 404, axeSkips: ".latest-commit", act: lifeAgain },
+  { name: "a file's life whose earliest listed change adds a line past its 200th", path: (s) => s.handle === "big" && `${code(s, LIFE.root)}#life`, landmark: lifePlayer, old: 404, axeSkips: ".latest-commit", act: lifeAddsPastShown },
   { name: "file at a long path", path: (s) => !!s.deep && code(s, s.deep), landmark: tab("Code"), old: 404 },
   { name: "commit", path: (s) => !!s.commit && `${s.base}/code/${enc(s.repo!)}/commit/${s.commit}`, landmark: h1(), old: 404, slow: true },
   { name: "search", path: (s) => `${s.base}/search`, landmark: (p) => p.getByRole("searchbox") },

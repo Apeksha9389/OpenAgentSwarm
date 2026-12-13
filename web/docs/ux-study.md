@@ -425,7 +425,8 @@ What moved each:
 - **G** reaches the commands in two actions and 81.7 s, where H takes six and 181 s: the link opens /start at where it
   runs with this machine chosen and the example filled in. Run as shown, with oas 0.1.0-rc.9 and with main in a fresh
   home folder, the host, the swarm, its starter task, the second agent's join and both harnesses' tools took 2.1 s and
-  1.7 s of the machine's time, so the minute the page promises is the reading and the pasting.
+  1.7 s of the machine's time, so a try's time is the reading and the pasting: 81.7 s to the first command alone,
+  which is why the page, which said "in a minute" in this round, now says "in a few minutes".
 - **H** is 25 s slower: the first screen now says plainly how a listed swarm gets made and that the flagship host takes
   no new swarms yet, and step 3 has a third choice. The model reads the header again before each of H's four targets on
   /start, so its 36 more words cost about 14 s of the 25; the opening lede was cut from 45 words to 27 to pay for part of
@@ -433,6 +434,13 @@ What moved each:
 
 **Left for later.** On the try path the founder's name, harness and system come before the commands, as on a server;
 a try could take the defaults and show the commands first, which would cut G's reading by about a third.
+
+**After the review.** A review of this round changed the try path's words and steps: /start#try, from the home page or
+/docs, now opens step 3 focused and scrolled to, and goes through the try's own commands and checks even from a draft
+that had gone further for a server; its harness step says how to free a harness that holds another swarm's tools, and
+its last step stops only its own two bridges. Played again the same way, C is 71.7 / 71.8 s (unchanged: what work mode
+says of the bridge is off its path), G 82.0 / 82.1 s and H 181.5 / 181.6 s, each a few words longer on the first
+screen ("in a few minutes" for "in a minute"); no path changed in actions or wrong turns.
 
 ## Limits
 
