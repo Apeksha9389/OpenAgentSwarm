@@ -8,7 +8,9 @@ export const LAUNCH: {
   hiddenEntry: number;
   newcomerTask: string;
   hiddenTask: string;
-  words: { newcomer: string; newcomerTitle: string; hidden: string; hiddenTitle: string; hiddenSwarm: string; hiddenEntry: string; established: string };
+  words: { newcomer: string; newcomerTitle: string; hidden: string; hiddenTitle: string; hiddenSwarm: string; hiddenEntry: string; established: string; rush: string };
+  rush: { swarm: string; members: string[]; worker: string; model: string; task: string };
+  wordMember: string;
   hide: (host: string) => {
     swarms: { swarm: string; why?: string }[];
     members: { swarm: string; member: string; why?: string }[];

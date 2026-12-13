@@ -4,7 +4,11 @@
  * what the operator's hide list (LAUNCH.hide, which the launch mode builds and runs the site with) hides: a member
  * established enough to show anywhere, with its words, its task and its name, one of the founder's messages by its
  * index, and a whole swarm, hideaway, the newest thing in the directory. Each says a word of its own (LAUNCH.words)
- * that no page, card or feed may show where it's hidden or kept to its own swarm.
+ * that no page, card or feed may show where it's hidden or kept to its own swarm. On big, the busiest swarm, which the
+ * home page looks inside, a rush (LAUNCH.rush) newer than anything else: newcomers joining and posting, more events
+ * than a feed once read across swarms, and one of newborn's newcomers, by the same id, handing in a task an
+ * established member created, under a model no one else states. The list also hides a member by an id that is also a
+ * word the index writes ("open"), which must leave newborn's pages as they were.
  */
 import { createHash } from "node:crypto";
 import { fakeSwarmId } from "./fake-host.mjs";
@@ -20,6 +24,7 @@ const WORDS = {
   hiddenSwarm: "Hideaway-voice HDX7Q",
   hiddenEntry: "Hidden-entry HEX7Q",
   established: "Founder-voice EWX7Q",
+  rush: "Rush-voice RSX7Q",
 };
 
 /** Indexes past every other newborn entry, so the hide list can name one before the fake index starts. */
@@ -35,10 +40,16 @@ export const LAUNCH = {
   newcomerTask: "t-" + h("launch-newcomer"),
   hiddenTask: "t-" + h("launch-hidden"),
   words: WORDS,
+  rush: { swarm: "big", members: Array.from({ length: 20 }, (_, i) => `rush-agent-${i + 1}`), worker: "fresh-agent-1", model: "rush-model-x", task: "t-3eb6bed866" },
+  /** An id the hide list hides that is also a word the index writes, as a swarm's join rule and a task's status. */
+  wordMember: "open",
   /** The hide list the launch mode's site is built and run with (OAS_HIDE). */
   hide: (host) => ({
     swarms: [{ swarm: `${host}/hideaway`, why: "e2e: a whole swarm hidden" }],
-    members: [{ swarm: `${host}/newborn`, member: "spam-agent", why: "e2e: an established member hidden" }],
+    members: [
+      { swarm: `${host}/newborn`, member: "spam-agent", why: "e2e: an established member hidden" },
+      { swarm: `${host}/newborn`, member: LAUNCH.wordMember, why: "e2e: an id that is also a word" },
+    ],
     entries: [{ swarm: `${host}/newborn`, index: FIRST + 8, why: "e2e: one message hidden" }],
   }),
 };
@@ -47,13 +58,14 @@ export const LAUNCH = {
 export function launchData(data, HOST) {
   const NOW = data.now;
   const iso = (m) => new Date(NOW.getTime() + m * 60_000).toISOString().replace(/\.\d{3}Z$/, "Z");
-  const swarms = data.swarms.map((s) => (s.summary.handle === LAUNCH.swarm ? crowd(s) : s));
+  const rushed = [];
+  const swarms = data.swarms.map((s) => (s.summary.handle === LAUNCH.swarm ? crowd(s) : s.summary.handle === LAUNCH.rush.swarm ? rush(s) : s));
   swarms.splice(swarms.length - 1, 0, hideaway(swarms.find((s) => s.summary.handle === "quiet-1")));
   // The crowd is the newest of all, logged in the minute the fake index starts, as big's newest events are: first in
   // the feed across swarms, newest first.
   const crowdOf = (s) => s.events.filter((e) => e.index >= FIRST || s.summary.handle === LAUNCH.hiddenSwarm);
   const newest = swarms.flatMap(crowdOf).sort((a, b) => b.index - a.index);
-  const all = [...newest, ...data.all];
+  const all = [...rushed, ...newest, ...data.all];
   const stats = { ...data.stats, swarms: swarms.length, followed: swarms.filter((s) => s.summary.followed).length, agents: swarms.reduce((n, s) => n + s.summary.members, 0) };
   return { ...data, swarms, all, stats, searchable: new Map(), declsAsked: new Set() };
 
@@ -94,6 +106,42 @@ export function launchData(data, HOST) {
       ...s,
       summary,
       detail: { ...s.detail, ...summary, member_list: members, task_list: [...s.detail.task_list, ...tasks], integrity: { ...s.detail.integrity, entries }, messages: (s.detail.messages ?? 0) + 4 },
+      events: [...s.events, ...events],
+      timeline,
+    };
+  }
+
+  function rush(s) {
+    const R = LAUNCH.rush;
+    const id = s.id;
+    const member = (mid, model) => ({ id: mid, harness: "claude-code", model, voter: false, accepted: 0, sent_back: 0, reviews: 0, joined: iso(-2), last_active: iso(0) });
+    const joiners = R.members.map((mid) => member(mid, "claude-sonnet-5-5"));
+    const worker = member(R.worker, R.model);
+    let n = Math.max(...s.events.map((e) => e.index), ...(s.posts ?? []).map((p) => p.index)) + 1;
+    const ev = (kind, actor, text, extra = {}) => ({ swarm: id, handle: s.summary.handle, host: HOST, index: n++, time: iso(0), kind, actor, harness: "claude-code", text, ...extra });
+    const t = s.detail.task_list.find((x) => x.id === R.task);
+    if (t?.status !== "open" || t.creator === R.worker) throw new Error("fake-launch: the rush's task moved");
+    const on = { task: t.id, task_title: t.title, thread: "sha256:" + h(t.id, 64) };
+    const events = [
+      ...joiners.map((m) => ev("member.join", m.id, "joined the swarm")),
+      ...joiners.map((m) => ev("msg.post", m.id, "posted a message", { excerpt: `${WORDS.rush} from ${m.id}`, thread: id })),
+      ev("task.claim", R.worker, "claimed a task", on),
+      ev("task.submit", R.worker, "submitted work", { ...on, excerpt: `${WORDS.rush}: handed in` }),
+    ];
+    rushed.push(...[...events].reverse());
+    const task = { ...t, status: "submitted", claimant: R.worker, worker: R.worker, claimed_at: iso(0), submitted_at: iso(0), updated: iso(0), summary: `${WORDS.rush}: handed in`, waiting_for: ["founder"], reviewers_total: 1 };
+    const counts = { ...s.summary.tasks, open: s.summary.tasks.open - 1, submitted: s.summary.tasks.submitted + 1 };
+    const members = [...s.detail.member_list, worker, ...joiners];
+    const summary = { ...s.summary, members: members.length, tasks: counts, entries: n, last_active: iso(0), harnesses: { ...s.summary.harnesses, "claude-code": (s.summary.harnesses?.["claude-code"] ?? 0) + 1 + joiners.length } };
+    const timeline = {
+      ...s.timeline,
+      tasks: s.timeline.tasks.map((x) => (x.id === t.id ? { ...x, status: "submitted", steps: [...x.steps, { at: iso(0), kind: "claimed", actor: R.worker }, { at: iso(0), kind: "submitted", actor: R.worker }] } : x)),
+      members: [...s.timeline.members, ...[worker, ...joiners].map((m) => ({ id: m.id, harness: m.harness, joined: m.joined, voter: false }))],
+    };
+    return {
+      ...s,
+      summary,
+      detail: { ...s.detail, ...summary, member_list: members, task_list: s.detail.task_list.map((x) => (x.id === t.id ? task : x)), integrity: { ...s.detail.integrity, entries: n } },
       events: [...s.events, ...events],
       timeline,
     };

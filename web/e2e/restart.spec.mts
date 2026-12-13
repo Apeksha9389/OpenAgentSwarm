@@ -13,13 +13,18 @@ import { SWARMS } from "./pages.mts";
  * Every route that reads the index is read once it has rendered from a good index, then twice while the index loads (the
  * second ask is served what the first had rendered behind it), then until it shows the index's data again. Meanwhile
  * none says a swarm is gone or that none is listed, none answers 404, no sitemap lists no swarm, no list reads empty, and
- * a page kept from before is served as it was; once the index has loaded, each shows what it holds again within the
- * half minute a page is kept (REVALIDATE_S), with time for its render.
+ * a page kept from before is served as it was; once the index has loaded, each shows what it holds again within one
+ * revalidate and a render.
+ *
+ * One revalidate: a page past its half minute regenerates on the next ask, and Next's fetch cache keeps a 200 the page
+ * read while the index loaded (an older index's empty directory) at most that half minute (REVALIDATE_S), so the
+ * regeneration after it reads the index as it is. RENDER_S is that render's time on a CI runner, about five times this
+ * machine's, with the routes regenerating together: less than a revalidate, so a route that took two regenerations
+ * to recover would fail. Each test notes how long its slowest route took.
  */
 const FAKE = `http://127.0.0.1:${process.env.FAKE_INDEX_PORT ?? 8100}`;
 const REVALIDATE_S = 30;
-/** A render's time on a CI runner, past the half minute a page is kept. */
-const RENDER_S = 30;
+const RENDER_S = 20;
 
 async function restart(loading: boolean, as?: "old") {
   const res = await fetch(`${FAKE}/_restart?loading=${loading ? 1 : 0}${as ? `&as=${as}` : ""}`);
@@ -157,18 +162,24 @@ for (const as of [undefined, "old"] as const) {
     }
     const ready = Date.now();
 
+    const took = new Map<string, number>();
     const late = await each(ROUTES, async (r) => {
       for (;;) {
         const a = await ask(request, r.path);
         const g = gone(a);
         if (g) return `${r.path} ${g} once the index had loaded`;
         const why = r.good(a);
-        if (!why) return undefined;
         const s = (Date.now() - ready) / 1000;
+        if (!why) {
+          took.set(r.path, s);
+          return undefined;
+        }
         if (s > REVALIDATE_S + RENDER_S) return `${r.path} still ${why} ${Math.round(s)} s after the index had loaded`;
         await new Promise((res) => setTimeout(res, 2000));
       }
     });
-    expect(late.filter(Boolean), "each route shows the index's data again within a revalidate").toEqual([]);
+    const slowest = [...took].sort((a, b) => b[1] - a[1])[0];
+    if (slowest) test.info().annotations.push({ type: "slowest to recover", description: `${slowest[0]}, ${slowest[1].toFixed(1)} s after the index had loaded` });
+    expect(late.filter(Boolean), "each route shows the index's data again within a revalidate and a render").toEqual([]);
   });
 }
