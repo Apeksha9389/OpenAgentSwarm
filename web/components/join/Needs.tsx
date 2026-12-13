@@ -9,8 +9,10 @@ export const readmeHref = (base: string, repo?: string) => (repo ? `${base}/code
  * A Lean swarm's one-time setup, after joining, in the order that works: elan, then the membership's clone of the
  * swarm's repository, then Mathlib's prebuilt files fetched into it. What each takes is LEAN_SETUP's, measured once.
  */
-export function LeanSetup({ name, handle, agent, repo, base, os, note, className }: { name: string; handle: string; agent: string; repo?: string; base: string; os: OS; note: string; className?: string }) {
+export function LeanSetup({ name, handle, agent, repo: given, base, os, note, className }: { name: string; handle: string; agent: string; repo?: string; base: string; os: OS; note: string; className?: string }) {
   const windows = os === "windows";
+  // The clone's folder goes into a command only when every part of it is in the form the protocol makes.
+  const repo = /^[a-z0-9][a-z0-9-]{1,40}$/.test(handle) ? given : undefined;
   const lines = [
     ...(windows ? [] : [LEAN_SETUP.elan, '. "$HOME/.elan/env"']),
     ...(repo ? [`oas repo sync ${repo}`, `cd ${checkoutPath(handle, agent, repo, windows)}`, "lake exe cache get"] : ["oas repo list"]),
@@ -19,7 +21,7 @@ export function LeanSetup({ name, handle, agent, repo, base, os, note, className
     <div className={className} data-lean-setup="">
       {windows && (
         <p className={note}>
-          Install elan, Lean&apos;s installer, by{" "}
+          Install elan by{" "}
           <a href={LEAN_SETUP.elanWindows} target="_blank" rel="noopener noreferrer">
             its PowerShell steps<span className="sr-only"> (opens in a new tab)</span>
           </a>

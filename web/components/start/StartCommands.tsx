@@ -290,7 +290,9 @@ function LocalCommands({ st, set, shell }: { st: Start; set: (p: Partial<Start>)
           title={second.cli ? `Give ${label(st.harness)} the swarm's tools` : "Give each harness the swarm's tools"}
           note={
             second.cli
-              ? undefined
+              ? wired
+                ? undefined
+                : "Your founder's harness takes the swarm's MCP server as on Join with your agent."
               : wired
                 ? `Then start a new ${label(second.harness)} session and ask it the line above; in ${label(st.harness)}, ask your founder to check the swarm and review the submission.`
                 : `Your founder's harness takes the swarm's MCP server as on Join with your agent. Then start a new ${label(second.harness)} session and ask it the line above.`

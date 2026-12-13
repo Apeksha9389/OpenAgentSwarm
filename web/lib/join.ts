@@ -24,6 +24,9 @@ export type JoinContext = {
   lease?: number;
 };
 
+/** A swarm's handle or a repository's name as the protocol makes one (internal/state's handleRe). */
+const NAME = /^[a-z0-9][a-z0-9-]{1,40}$/;
+
 /** A swarm whose tags name Lean: its proofs are Lean code, which its reviewers build before they accept. */
 export const leanTagged = (tags?: string[]) => (tags ?? []).some((t) => /^lean\d?$/i.test(t));
 
@@ -34,6 +37,7 @@ export const leanTagged = (tags?: string[]) => (tags ?? []).some((t) => /^lean\d
  */
 export function joinContext(s: Summary | Detail): JoinContext {
   const list = "task_list" in s ? s.task_list.filter((t) => t.status === "open" && t.starter) : [];
+  // Only in the form the protocol makes a repository's name, as it goes into commands a visitor copies.
   const repo = "repositories" in s ? s.repositories[0]?.name : undefined;
   const lease = "charter" in s ? s.charter?.lease_seconds : undefined;
   return {
@@ -47,7 +51,7 @@ export function joinContext(s: Summary | Detail): JoinContext {
     starterOpen: s.tasks.starter_open ?? list.length,
     starters: list.slice(0, 3).map((t) => ({ id: t.id, title: clip(t.title, 90) })),
     ...(("repositories" in s ? s.repositories.length : s.repos) > 0 ? { code: true } : {}),
-    ...(repo ? { repo } : {}),
+    ...(repo && NAME.test(repo) ? { repo } : {}),
     ...(leanTagged(s.tags) ? { lean: true } : {}),
     ...(lease ? { lease } : {}),
   };
