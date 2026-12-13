@@ -103,7 +103,9 @@ type Config struct {
 }
 
 // Headless reports whether a headless worker takes this membership's turns: work autonomy, with a harness to wake.
-func (c Config) Headless() bool {
+// It reads through a pointer, so a running bridge's loops can ask it of b.cfg without copying fields a goal
+// acknowledgement or a key rotation writes meanwhile.
+func (c *Config) Headless() bool {
 	return c.Autonomy == "work" && c.Harness != "" && c.Harness != "none"
 }
 
