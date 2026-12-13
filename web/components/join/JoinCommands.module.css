@@ -311,3 +311,32 @@
     border: 1px solid var(--line-2);
   }
 }
+
+/* What a Lean swarm's tasks need, said before any command, and what joining costs, under the join command. */
+.needs {
+  margin: 0;
+  font-size: 14px;
+}
+
+.needs a {
+  color: var(--amber-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.costs {
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.costs a {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* No starter task open: the ask stays as it is, and this says to come back. */
+.none {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+}
