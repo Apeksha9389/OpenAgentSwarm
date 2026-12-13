@@ -54,7 +54,7 @@
     "/s/[host]/[handle]/plans": 160,
     "/s/[host]/[handle]/tasks/[task]/thread": 159,
     "/learn/claims": 155,
-    "/swarms": 157,
+    "/swarms": 158,
     "/embed/[host]/[handle]/life/[repo]/[...path]": 155,
     "/learn/review": 153,
     "/learn/votes": 153,
