@@ -38,6 +38,7 @@
 }
 
 .brief {
+  margin-top: 8px;
   font-size: 13.5px;
   color: var(--text-2);
   max-width: 62em;

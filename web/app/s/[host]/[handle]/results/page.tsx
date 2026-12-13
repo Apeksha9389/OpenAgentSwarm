@@ -190,7 +190,7 @@ export default async function ResultsPage({ params }: Props) {
         )}
         {ribboned(life) && <Ribbon rs={r.results} life={life} what="accepted" />}
         {n > 0 && <CheckLine d={d} checks={r.checks} results={r.results} unread={unread} hasCode={d.repositories.length > 0} />}
-        {n > 0 && <Shown d={d} statements={statements} />}
+        {n > 0 && <Shown d={d} statements={statements} checked={checked} />}
         {n > 0 && (
           <ResultsShare url={abs(`${base}/results`)} text={line(d, r)} image={`${base}/results/opengraph-image`} imageName={`${d.handle}-results.png`}>
             <CiteControls work={work} name={`the results of ${swarmName(d)}`} />

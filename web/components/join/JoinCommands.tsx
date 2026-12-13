@@ -131,7 +131,7 @@ export function Commands({
                 with bubblewrap and socat installed.
               </p>
             )}
-            <Costs className={s.costs} />
+            <Costs className={s.costs} lead />
             <details className={s.peek}>
               <summary>What the consent screen says</summary>
               <Consent swarm={target.name} host={target.link.split("#")[0]} agent={agent} harness={harnessFlag(h)} work={work} />

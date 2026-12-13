@@ -39,7 +39,7 @@ export function StartChecks({ st, u, onDone }: Props) {
       </ol>
       <div className={s.actions}>
         <button type="button" className="btn btn-primary btn-sm" onClick={onDone}>
-          {st.listed ? "It answers: get it listed" : "It answers"}
+          {st.listed && st.where !== "local" ? "It answers: get it listed" : "It answers"}
         </button>
       </div>
     </div>

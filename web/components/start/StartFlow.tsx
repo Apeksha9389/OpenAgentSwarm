@@ -257,7 +257,7 @@ export function StartFlow({ aside }: { aside?: ReactNode }) {
         <div className={s.onlyWide}>
           <div className={s.pin}>
             <div className={s.sideHead}>
-              <span className={s.legend}>{real ? "In the directory now" : "How the directory will show it"}</span>
+              <span className={s.legend}>{real ? "In the directory now" : local ? "How it would look in the directory" : "How the directory will show it"}</span>
             </div>
             <Preview draft={draft} real={real} now={watched?.at} />
             <ShareLink st={st} host={u?.host} url={u?.url} id={real?.id} local={local} />

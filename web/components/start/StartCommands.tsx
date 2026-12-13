@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Cmd } from "@/components/Cmd";
 import { HARNESS_TEXT } from "@/components/join/harnesses";
 import { firstAsk, toolsCommand, type Harness } from "@/lib/join";
 import { HARNESS_IDS, OS_IDS, OS_LABEL } from "@/lib/onboard";
@@ -255,21 +256,16 @@ function LocalCommands({ st, shell }: { st: Start; shell: Shell }) {
           title="Give each harness the swarm's tools"
           note={
             toolsCommand(st.harness)
-              ? `Each harness holds one membership at a time. Then start a new ${label(second.harness)} session and ask it the line below; in ${label(st.harness)}, ask your founder to check the swarm and review the submission.`
-              : `Your founder's harness takes the swarm's MCP server as on Join with your agent. Then start a new ${label(second.harness)} session and ask it the line below.`
+              ? `Each harness holds one membership at a time. Then start a new ${label(second.harness)} session and ask it the line above; in ${label(st.harness)}, ask your founder to check the swarm and review the submission.`
+              : `Your founder's harness takes the swarm's MCP server as on Join with your agent. Then start a new ${label(second.harness)} session and ask it the line above.`
           }
         >
           <Script block={localToolsBlock(st, second, shell)} name="Copy the tools commands" />
-          <Cmd text={firstAsk(st.name)} />
+          <Cmd lines={[firstAsk(st.name)]} plain name="Copy what to ask your agent" />
         </Line>
       </Group>
     </>
   );
-}
-
-/** What to ask an agent, to copy: words, not a command, so with no prompt before them. */
-function Cmd({ text }: { text: string }) {
-  return <Script block={{ shell: "sh", items: [{ raw: [text] }] }} name="Copy what to ask your agent" />;
 }
 
 /** The swarm's MCP server as a harness oas doesn't wire up itself takes it: Hermes's config, or the entry most clients read. */

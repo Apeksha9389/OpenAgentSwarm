@@ -173,10 +173,13 @@ export function JoinFlow({ swarms = [], password = [], fixed, reachable = true, 
   const [status, setStatus] = useState<LiveStatus>("connecting");
   const [feed, setFeed] = useState<LiveEvent[]>([]);
   const [fast, setFast] = useState(false);
-  const { arrival, refresh } = useArrival(checking ? swarmId : undefined, flow.agent, flow.shown, fast, armed || !!flow.mine, flow.ran);
+  // The visitor's own agent, once found, is followed whether or not they said they ran the command.
+  const [following, setFollowing] = useState(false);
+  const { arrival, refresh } = useArrival(checking ? swarmId : undefined, flow.agent, flow.shown, fast, armed || !!flow.mine || following, flow.ran);
   const member = arrival?.state === "member" ? arrival.member : undefined;
   const taken = !!member && takenBy(member, flow, armed);
   const mine = !!member && !taken;
+  useEffect(() => setFollowing(mine), [mine]);
   const watching = checking && open === 3 && (armed || mine);
   // The visitor's agent on its first task moves every few minutes: the page asks more often until it is accepted.
   useEffect(() => setFast(mine && !!member && !member.first.accept && member.accepted === 0 && !member.left && !member.removed), [mine, member]);
@@ -347,8 +350,8 @@ function linkSwarm(link: string): JoinSwarm | undefined {
 /**
  * Whether the agent is in, asked once for a name as its commands show and again when it changes, and over and over
  * only while `polling`: often while it may join any second, every few seconds while the visitor's agent works through
- * its first task, and rarely otherwise. A member, once found, is followed whatever `polling` says. A busy site's 429 is
- * asked again when it says, polling or not. An answer that the index is down, or that the site is busy, after one that
+ * its first task, and rarely otherwise. A busy site's 429, or an index that doesn't answer, is asked again, polling or
+ * not: the name isn't checked until it answers. An answer that the index is down, or that the site is busy, after one that
  * named the member keeps the member, marked stale, rather than send the page back to waiting for it.
  */
 function useArrival(swarm: string | undefined, agent: string, shown: number | undefined, fast: boolean, polling: boolean, ran?: number) {
@@ -389,7 +392,7 @@ function useArrival(swarm: string | undefined, agent: string, shown: number | un
             retry = Math.min(Math.max(Number.isFinite(said) ? said : 2, 1), 60);
             a.state = "busy";
             a.retry = retry;
-          } else answered = true;
+          } else if (a.state !== "down") answered = true;
           const k = `${swarm}/${agent}`;
           // A down or busy answer keeps the member the last good one named, marked with when that one came.
           if (!stop)
@@ -399,9 +402,8 @@ function useArrival(swarm: string | undefined, agent: string, shown: number | un
         } catch {}
       }
       if (stop) return;
-      const { polling: on, member } = state.current;
       if (retry !== undefined) timer = window.setTimeout(run, retry * 1000 + Math.random() * 1000);
-      else if (!answered || on || member) timer = window.setTimeout(run, next());
+      else if (!answered || state.current.polling) timer = window.setTimeout(run, next());
     };
     kick.current = () => {
       window.clearTimeout(timer);
@@ -409,8 +411,7 @@ function useArrival(swarm: string | undefined, agent: string, shown: number | un
     };
     timer = window.setTimeout(run, 350);
     const onVisible = () => {
-      const { polling: on, member } = state.current;
-      if (document.visibilityState === "visible" && (!answered || on || member)) kick.current();
+      if (document.visibilityState === "visible" && (!answered || state.current.polling)) kick.current();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {

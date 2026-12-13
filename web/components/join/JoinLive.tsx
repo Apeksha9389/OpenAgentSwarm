@@ -273,7 +273,8 @@ function StageLine({ target, agent, member, status, since, ran, armed, taken, ar
   }
   if (!target.context.followed) return <p className={s.faint}>{target.password ? "A password swarm: this page can't watch it." : "This page can't watch this swarm."}</p>;
   const busy = arrival?.state === "busy" && <span className={s.faint}>The site is busy, retrying in a few seconds.</span>;
-  if (!armed && !taken)
+  if (taken && !armed) return null;
+  if (!armed)
     return (
       <div className={s.stageLine}>
         <span className={s.faint} data-not-watching="">

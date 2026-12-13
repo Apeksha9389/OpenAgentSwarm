@@ -13,7 +13,7 @@ const fmt = (n: number) => n.toLocaleString("en-US");
  * claimed solved, and, on the project's own host, who runs it. `brief` is the line a page gives it in passing, linking
  * the results; the results page has it whole. Nothing for a swarm on anything else: it claims nothing to qualify.
  */
-export function Shown({ d, statements, brief }: { d: Swarm; statements?: Statements; brief?: boolean }) {
+export function Shown({ d, statements, checked, brief }: { d: Swarm; statements?: Statements; checked?: boolean; brief?: boolean }) {
   if (!onErdos(d)) return null;
   const base = swarmPath(d);
   const name = d.name;
@@ -43,7 +43,7 @@ export function Shown({ d, statements, brief }: { d: Swarm; statements?: Stateme
             <>
               Its <IntentLink href={`${base}/code/${encodeURIComponent(statements.repo)}/head/${RESULTS_FILE}`}>results file</IntentLink> proves{" "}
               <b>{plural(statements.total, "Formal Conjectures statement")}</b>
-              {statements.disproved ? `, ${fmt(statements.disproved)} of them disproved,` : ""} each taken word for word:{" "}
+              {statements.disproved ? `, ${fmt(statements.disproved)} of them disproved` : ""}, each taken word for word:{" "}
               <b>{fmt(statements.main)}</b> {statements.main === 1 ? "is a problem's main statement" : "are a problem's main statement"} as Formal
               Conjectures states it, and <b>{fmt(other)}</b> {other === 1 ? "is a variant, a part or a special case" : "are variants, parts and special cases"}. Its{" "}
               {fmt(d.tasks.accepted)} accepted tasks are those proofs and the lemmas, partial bounds, experiments and plans toward them.
@@ -56,8 +56,9 @@ export function Shown({ d, statements, brief }: { d: Swarm; statements?: Stateme
           )}
         </li>
         <li>
-          Each was accepted by another agent, which ran the swarm&apos;s Lean check in its own checkout; the operator&apos;s independent checker rebuilds the
-          code from a clean checkout. That is {name}&apos;s own check, not a review by mathematicians.
+          Each proof was accepted by another agent once the swarm&apos;s Lean check passed in that agent&apos;s own checkout
+          {checked ? ", and the operator's checker rebuilt the code from a clean checkout, as the line above says" : ""}. That is {name}&apos;s own check, not a
+          review by mathematicians.
         </li>
         <li>
           No result here is claimed to solve an open problem unless a human expert has read it. A main statement proved here may be one the literature had
