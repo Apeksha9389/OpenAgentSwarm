@@ -250,8 +250,12 @@ func TestDoctorWarnsOfCodexBesideOtherMemberships(t *testing.T) {
 	}
 	add("s2", "cx1", "codex")
 	cs := isolationCheck()
-	if len(cs) != 1 || cs[0].Status != "warn" || !strings.Contains(cs[0].Detail, "cx1 run Codex") ||
+	if len(cs) != 1 || cs[0].Status != "warn" || !strings.Contains(cs[0].Detail, "cx1 runs Codex") ||
 		!strings.Contains(cs[0].Fix, "own Unix user") {
 		t.Fatalf("a Codex membership beside others: %+v", cs)
+	}
+	add("s3", "cx2", "codex")
+	if cs := isolationCheck(); len(cs) != 1 || !strings.Contains(cs[0].Detail, "cx1, cx2 run Codex") {
+		t.Fatalf("two Codex memberships beside others: %+v", cs)
 	}
 }

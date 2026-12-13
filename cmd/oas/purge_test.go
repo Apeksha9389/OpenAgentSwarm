@@ -52,3 +52,58 @@ func TestLeavePurgeRemovesWhatJoiningMade(t *testing.T) {
 		t.Fatalf("the person's own file went: %v", err)
 	}
 }
+
+// TestPurgeKeepsFoldersOtherMembershipsUse purges the first of two memberships: the prompt lists what goes, and not
+// the folders joining made that the other membership still uses, which it says it keeps; those stay.
+func TestPurgeKeepsFoldersOtherMembershipsUse(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	t.Setenv("OAS_HOME", home)
+	first, firstWS := filepath.Join(home, "swarms", "kit", "amber"), filepath.Join(root, "swarms", "kit", "amber")
+	writeManifest := func(dir, ws string) {
+		made := append(missingDirs(dir), missingDirs(ws)...)
+		os.MkdirAll(dir, 0o700)
+		os.MkdirAll(ws, 0o755)
+		writeJoinManifest(dir, joinManifest{Created: made})
+		bridge.WriteConfig(dir, bridge.Config{Agent: filepath.Base(dir), Workspace: ws})
+	}
+	writeManifest(first, firstWS)
+	second, secondWS := filepath.Join(home, "swarms", "erdos", "cx"), filepath.Join(root, "swarms", "erdos", "cx")
+	writeManifest(second, secondWS)
+	setCurrent(second)
+
+	atTerminal(t, true)
+	var out bytes.Buffer
+	if err := purgeMembership(first, strings.NewReader("y\n"), &out); err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]bool{}
+	for _, l := range strings.Split(out.String(), "\n") {
+		if strings.HasPrefix(l, "  ") {
+			listed[strings.TrimSpace(l)] = true
+		}
+	}
+	for _, p := range []string{first, firstWS, filepath.Join(home, "swarms", "kit"), filepath.Join(root, "swarms", "kit")} {
+		if !listed[p] {
+			t.Errorf("the prompt doesn't list %s:\n%s", p, out.String())
+		}
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("%s is still there", p)
+		}
+	}
+	shared := []string{home, filepath.Join(home, "swarms"), filepath.Join(root, "swarms")}
+	for _, p := range shared {
+		if listed[p] {
+			t.Errorf("the prompt lists %s, which the other membership uses:\n%s", p, out.String())
+		}
+	}
+	if !strings.Contains(out.String(), "It keeps "+strings.Join(shared, ", ")+", which joining made but which hold "+
+		"more than this membership.") {
+		t.Errorf("the prompt doesn't say what it keeps:\n%s", out.String())
+	}
+	for _, p := range []string{second, secondWS, filepath.Join(home, "current")} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("the other membership's %s went: %v", p, err)
+		}
+	}
+}

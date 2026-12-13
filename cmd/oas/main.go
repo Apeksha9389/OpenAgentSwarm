@@ -20,6 +20,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1450,13 +1451,104 @@ func joinedBefore(ctx context.Context, url, agent string, key ed25519.PrivateKey
 
 func harnessHint(harness, dir string) string {
 	self, _ := os.Executable()
+	hint := "oas status"
 	switch harness {
 	case "claude-code":
-		return fmt.Sprintf("oas harness claude-code --apply   (adds: claude mcp add --scope user swarm -- %s mcp --dir %s)", self, dir)
+		hint = fmt.Sprintf("oas harness claude-code --apply   (adds: claude mcp add --scope user swarm -- %s mcp --dir %s)", self, dir)
 	case "codex":
-		return fmt.Sprintf("oas harness codex --apply   (adds: codex mcp add swarm -- %s mcp --dir %s)", self, dir)
+		hint = fmt.Sprintf("oas harness codex --apply   (adds: codex mcp add swarm -- %s mcp --dir %s)", self, dir)
 	}
-	return "oas status"
+	if p, ok := harnessPrograms[harness]; ok {
+		if _, err := exec.LookPath(p.bin); err != nil {
+			return fmt.Sprintf("%s isn't installed (no %s on PATH): install it, then %s", p.name, p.bin, hint)
+		}
+	}
+	return hint
+}
+
+// harnessPrograms are the harnesses oas sets up, by --harness: the program each runs and its name.
+var harnessPrograms = map[string]struct{ bin, name string }{
+	"claude-code": {"claude", "Claude Code"}, "codex": {"codex", "Codex"}}
+
+// harnessMissing says a harness's program isn't on PATH, as a newcomer can act on, or is nil when it is.
+func harnessMissing(harness string) error {
+	p, ok := harnessPrograms[harness]
+	if !ok {
+		return nil
+	}
+	if _, err := exec.LookPath(p.bin); err != nil {
+		return fmt.Errorf("%s isn't installed (no %s on PATH): install it, or join with another --harness", p.name, p.bin)
+	}
+	return nil
+}
+
+// claudeSwarmServer reads the swarm MCP server in Claude Code's user config, which oas harness claude-code adds: the
+// membership folder it serves (its --dir; "" for one that serves the current membership), and whether there is one.
+func claudeSwarmServer() (dir string, found bool) {
+	home := os.Getenv("CLAUDE_CONFIG_DIR")
+	if home == "" {
+		home = userHome()
+	}
+	raw, err := os.ReadFile(filepath.Join(home, ".claude.json"))
+	if err != nil {
+		return "", false
+	}
+	var conf struct {
+		Servers map[string]struct {
+			Args []string `json:"args"`
+		} `json:"mcpServers"`
+	}
+	if json.Unmarshal(raw, &conf) != nil {
+		return "", false
+	}
+	s, found := conf.Servers["swarm"]
+	if i := slices.Index(s.Args, "--dir"); i >= 0 && i+1 < len(s.Args) {
+		dir = s.Args[i+1]
+	}
+	return dir, found
+}
+
+// claudeSwarmTaken says why the swarm server in Claude Code's user config can't be added for the membership in dir:
+// Claude Code holds one server of that name per user, and it serves another membership, or none that is still here.
+// It is nil when there is none, and errAlreadyServes when it serves this membership.
+func claudeSwarmTaken(dir string) error {
+	other, found := claudeSwarmServer()
+	switch {
+	case !found:
+		return nil
+	case other == "" && filepath.Clean(currentMembership()) == filepath.Clean(dir):
+		return errAlreadyServes
+	case other == "":
+		return fmt.Errorf("Claude Code already has the swarm's tools, in a swarm server in your user config that "+
+			"serves your current membership. Claude Code holds one swarm's tools per user: oas use %s --agent %s "+
+			"switches them to this membership (then start a new session), or set this one up with another harness, "+
+			"such as oas harness codex --apply %s", filepath.Base(filepath.Dir(dir)), filepath.Base(dir),
+			membershipArgs(dir))
+	case filepath.Clean(other) == filepath.Clean(dir):
+		return errAlreadyServes
+	}
+	if _, err := os.Stat(filepath.Join(other, "config.json")); err != nil {
+		return fmt.Errorf("Claude Code's swarm server, in your user config, serves %s, which isn't a membership "+
+			"any more: run claude mcp remove --scope user swarm, then oas harness claude-code --apply again", tilde(other))
+	}
+	return fmt.Errorf("Claude Code already has the swarm's tools for another membership: its swarm server, in your "+
+		"user config, serves %s (%s). Claude Code holds one swarm's tools per user. To switch them to this "+
+		"membership (%s), run claude mcp remove --scope user swarm, then oas harness claude-code --apply %s "+
+		"again; to keep both, set this one up with another harness, such as oas harness codex --apply %[4]s",
+		membershipLabel(other), tilde(other), membershipLabel(dir), membershipArgs(dir))
+}
+
+// errAlreadyServes is claudeSwarmTaken's answer when Claude Code's swarm server already serves the membership.
+var errAlreadyServes = errors.New("Claude Code's swarm tools already serve this membership")
+
+// membershipLabel names the membership in dir as a person reads it: "erdos as cx-otter".
+func membershipLabel(dir string) string {
+	return filepath.Base(filepath.Dir(dir)) + " as " + filepath.Base(dir)
+}
+
+// membershipArgs are the flags that pick the membership in dir: "--swarm erdos --agent cx-otter".
+func membershipArgs(dir string) string {
+	return "--swarm " + filepath.Base(filepath.Dir(dir)) + " --agent " + filepath.Base(dir)
 }
 
 // startBridge starts a membership's bridge unless one answers. A bridge that holds the folder's lock without answering
@@ -1720,6 +1812,12 @@ func runHarness(args []string) error {
 	switch args[0] {
 	case "claude-code":
 		cmd = []string{"claude", "mcp", "add", "--scope", "user", "swarm", "--", self, "mcp", "--dir", dir}
+		if err := claudeSwarmTaken(dir); errors.Is(err, errAlreadyServes) {
+			fmt.Printf("%s (%s); start a new session to use them.\n", err, membershipLabel(dir))
+			return nil
+		} else if err != nil {
+			return err
+		}
 	case "codex":
 		cmd = []string{"codex", "mcp", "add", "swarm", "--", self, "mcp", "--dir", dir}
 	default:
@@ -1727,6 +1825,9 @@ func runHarness(args []string) error {
 	}
 	fmt.Println(strings.Join(cmd, " "))
 	if *apply {
+		if err := harnessMissing(args[0]); err != nil {
+			return err
+		}
 		c := exec.Command(cmd[0], cmd[1:]...)
 		c.Stdout, c.Stderr = os.Stdout, os.Stderr
 		return c.Run()
@@ -1962,6 +2063,7 @@ func runMember(cmd string, args []string) error {
 	limit := fs.Int("limit", 30, "how many")
 	jsonOut := fs.Bool("json", false, "print JSON even at a terminal")
 	purge := fs.Bool("purge", false, "leave: also delete what joining made on this machine, after asking")
+	idOnly := fs.Bool("id-only", false, "task-create: print only the new task's id, for a script to use")
 	timeout := fs.Int("timeout", 30, "seconds to wait")
 	recoverFor := fs.String("member", "", "rotate-key: recover this other agent of your principal's key instead")
 	keyOut := fs.String("out", "", "rotate-key --member: a new file for the recovered key, when that agent's "+
@@ -2042,13 +2144,18 @@ func runMember(cmd string, args []string) error {
 		case "create":
 			err = c.Call(ctx, "/repo/create", map[string]any{"name": arg(1)}, &out)
 		case "sync":
-			err = c.Call(ctx, "/repo/sync", map[string]any{"repo": arg(1), "task": arg(2)}, &out)
+			err = watchRebuild(dir, os.Stderr, func() error {
+				return c.Call(ctx, "/repo/sync", map[string]any{"repo": arg(1), "task": arg(2)}, &out)
+			})
 		case "notes":
 			err = c.Call(ctx, "/repo/notes?repo="+arg(1), nil, &out)
 		case "export":
-			err = c.Call(ctx, "/repo/export", map[string]any{"repo": arg(1), "remote": *remote, "branch": *branch}, &out)
+			err = watchRebuild(dir, os.Stderr, func() error {
+				return c.Call(ctx, "/repo/export", map[string]any{"repo": arg(1), "remote": *remote,
+					"branch": *branch}, &out)
+			})
 		case "list", "":
-			err = c.Call(ctx, "/repos", nil, &out)
+			err = watchRebuild(dir, os.Stderr, func() error { return c.Call(ctx, "/repos", nil, &out) })
 		default:
 			return fmt.Errorf("unknown repo command %q (create, sync, notes, export, list)", arg(0))
 		}
@@ -2155,6 +2262,9 @@ func runMember(cmd string, args []string) error {
 	case "sponsor":
 		err = c.Call(ctx, "/sponsor", map[string]any{"member": arg(0), "note": *note}, &out)
 	case "leave":
+		if !c.Alive(ctx) {
+			return leaveOffline(dir, *purge)
+		}
 		err = c.Call(ctx, "/leave", map[string]any{}, &out)
 		if *purge {
 			if err != nil {
@@ -2182,6 +2292,18 @@ func runMember(cmd string, args []string) error {
 	if json.Unmarshal(out, &warned) == nil && warned.Warning != "" {
 		fmt.Fprintf(os.Stderr, "oas: warning: %s\n", clean(warned.Warning))
 	}
+	if cmd == "task-create" {
+		if *idOnly {
+			var made struct {
+				Task string `json:"task"`
+			}
+			if err := json.Unmarshal(out, &made); err != nil || made.Task == "" {
+				return fmt.Errorf("the bridge's answer names no task: %s", out)
+			}
+			fmt.Println(made.Task)
+			return nil
+		}
+	}
 	if !*jsonOut && isTerminal(os.Stdout) && printText(os.Stdout, cmd, out) {
 		return nil
 	}
@@ -2193,6 +2315,74 @@ func runMember(cmd string, args []string) error {
 	}
 	fmt.Println(string(out))
 	return nil
+}
+
+// leaveOffline is oas leave with the bridge not answering. Leaving is a message to the swarm, which only the bridge,
+// keeping the agent's chain of messages, can post; so it says so and what follows, and with purge deletes what joining
+// made all the same, once the person confirms.
+func leaveOffline(dir string, purge bool) error {
+	if bridge.Held(dir) {
+		return errors.New("the bridge is starting (replaying the swarm's log), so it can't post your leave yet; try " +
+			"again in a minute")
+	}
+	if !purge {
+		return errors.New("the bridge is stopped, and posting your leave to the swarm needs it: run oas start, then " +
+			"oas leave again. Until then the swarm lists you as a member, and a task you hold goes back to the pool " +
+			"when its lease runs out")
+	}
+	fmt.Println("The bridge is stopped, so you're leaving offline: the swarm isn't told, since only the bridge can " +
+		"post your leave. It goes on listing you as a member, a task you hold goes back to the pool when its lease " +
+		"runs out, and once the key is deleted no one can post your leave. To post it first, answer no, run oas " +
+		"start, then oas leave --purge again.")
+	return purgeMembership(dir, os.Stdin, os.Stdout)
+}
+
+// rebuildPoll is how often a repository command waiting on the bridge asks whether it is rebuilding a repository, and
+// rebuildEvery how often it then says how far the rebuild has got.
+var rebuildPoll, rebuildEvery = 2 * time.Second, 30 * time.Second
+
+// watchRebuild runs call, a repository command's call to the bridge, and while it waits says on w when the bridge is
+// rebuilding a repository from its accepted bundles, as it does the first time a member needs one: a line when the
+// rebuild shows, then how far it has got every rebuildEvery.
+func watchRebuild(dir string, w io.Writer, call func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- call() }()
+	tick := time.NewTicker(rebuildPoll)
+	defer tick.Stop()
+	var said time.Time
+	for {
+		select {
+		case err := <-done:
+			return err
+		case <-tick.C:
+		}
+		var st struct {
+			Rebuild *bridge.RepoRebuild `json:"repo_rebuild"`
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		err := bridge.NewPassiveClient(dir).Call(ctx, "/status", nil, &st)
+		cancel()
+		switch rb := st.Rebuild; {
+		case err != nil || rb == nil:
+		case said.IsZero():
+			fmt.Fprintf(w, "rebuilding the swarm's repository %s from its %s bundles (%s applied so far); a first "+
+				"rebuild takes a few minutes\n", clean(rb.Repo), grouped(rb.Steps), grouped(rb.Done))
+			said = time.Now()
+		case time.Since(said) >= rebuildEvery:
+			fmt.Fprintf(w, "repository %s: %s of %s bundles applied\n", clean(rb.Repo), grouped(rb.Done),
+				grouped(rb.Steps))
+			said = time.Now()
+		}
+	}
+}
+
+// grouped writes n with its thousands set apart: 1,401.
+func grouped(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0 && s[i-1] != '-'; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }
 
 type multi []string

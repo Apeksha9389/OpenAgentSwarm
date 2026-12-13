@@ -106,7 +106,27 @@ func (b *Bridge) syncMirror(ctx context.Context, r state.Repo) error {
 	return err
 }
 
+// RepoRebuild is a repository rebuild under way, which oas status shows as repo_rebuild, so a command waiting on it
+// can say what it waits for: the repository, how many of its accepted steps' bundles are applied, and of how many.
+type RepoRebuild struct {
+	Repo  string `json:"repo"`
+	Done  int    `json:"done"`
+	Steps int    `json:"steps"`
+}
+
+// rebuildAt records that the rebuild of r has applied its first done steps.
+func (b *Bridge) rebuildAt(r state.Repo, done int) {
+	b.mu.Lock()
+	b.rebuilding = &RepoRebuild{Repo: r.Name, Done: done, Steps: len(r.Steps)}
+	b.mu.Unlock()
+}
+
 func (b *Bridge) rebuild(ctx context.Context, r state.Repo) error {
+	defer func() {
+		b.mu.Lock()
+		b.rebuilding = nil
+		b.mu.Unlock()
+	}()
 	m := b.mirrorDir(r.Name)
 	if _, err := os.Stat(filepath.Join(m, "HEAD")); err != nil {
 		if err := os.MkdirAll(m, 0o700); err != nil {
@@ -117,6 +137,7 @@ func (b *Bridge) rebuild(ctx context.Context, r state.Repo) error {
 		}
 	}
 	for i, step := range r.Steps {
+		b.rebuildAt(r, i)
 		if _, err := b.git(ctx, m, "cat-file", "-e", step.Head+"^{commit}"); err == nil {
 			continue
 		}

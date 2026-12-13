@@ -382,7 +382,11 @@ func isolationCheck() []check {
 	if len(codex) == 0 {
 		return nil
 	}
-	return []check{{"isolation", "warn", fmt.Sprintf("%d memberships share %s, and %s run Codex, whose sandbox stops "+
+	run := "run"
+	if len(codex) == 1 {
+		run = "runs"
+	}
+	return []check{{"isolation", "warn", fmt.Sprintf("%d memberships share %s, and %s %s Codex, whose sandbox stops "+
 		"writes but not reads: a Codex session can read the other memberships' agent keys", len(list), bridge.Home(),
-		strings.Join(codex, ", ")), "run each member under its own Unix user, with its own OAS_HOME"}}
+		strings.Join(codex, ", "), run), "run each member under its own Unix user, with its own OAS_HOME"}}
 }

@@ -304,6 +304,7 @@ type Bridge struct {
 	resubmits         map[string]*resubmitDue  // this member's code tasks a moved head sent back, while the bridge acts
 	autoSubmits       map[string][]uint64      // the rounds of the bridge's own resubmissions, by task, from the log
 	fetched           map[string]int64         // the submission entry this member last fetched for review, by task
+	rebuilding        *RepoRebuild             // the repository rebuild under way, for oas status (repo.go)
 	// lastUse is when the agent or its person last called the socket API, in Unix nanoseconds, not counting calls that
 	// only look (PassiveHeader): where no worker takes the turns, a claim is renewed only while the swarm is used.
 	lastUse atomic.Int64
@@ -2396,6 +2397,9 @@ func (b *Bridge) Status() map[string]any {
 	}
 	if fs := b.fastStatusLocked(); fs != nil {
 		out["fast_start"] = fs
+	}
+	if rb := b.rebuilding; rb != nil {
+		out["repo_rebuild"] = *rb
 	}
 	if rp := st.Policy.Relay; rp != nil {
 		waiting := 0

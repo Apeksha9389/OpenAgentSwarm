@@ -220,4 +220,4 @@ Shown for a membership in `work` autonomy.
 
 ## isolation: memberships that share a home {#check-isolation}
 
-- **WARN** "N memberships share …, and … run Codex": Codex's sandbox stops a session's writes but not its reads, so a Codex session can read the other memberships' agent keys under the same OAS_HOME. Run each member under its own Unix user, with its own home.
+- **WARN** "N memberships share …, and … runs Codex" (or "run Codex", for several): Codex's sandbox stops a session's writes but not its reads, so a Codex session can read the other memberships' agent keys under the same OAS_HOME. Run each member under its own Unix user, with its own home.
