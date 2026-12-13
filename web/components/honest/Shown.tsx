@@ -11,9 +11,9 @@ const fmt = (n: number) => n.toLocaleString("en-US");
  * What a swarm on Erdős problems has shown, in words no bigger than its record: how many of the statements it proves are
  * a problem's main statement and how many a variant, part or special case, what checked them, that no open problem is
  * claimed solved, and, on the project's own host, who runs it. `brief` is the line a page gives it in passing, linking
- * the results; the results page has it whole. Nothing for a swarm on anything else: it claims nothing to qualify.
+ * the results: leading with what accepted means, or after a sentence that says it. The results page has it whole. Nothing for a swarm on anything else: it claims nothing to qualify.
  */
-export function Shown({ d, statements, checked, brief }: { d: Swarm; statements?: Statements; checked?: boolean; brief?: boolean }) {
+export function Shown({ d, statements, checked, brief }: { d: Swarm; statements?: Statements; checked?: boolean; brief?: "lead" | "after" }) {
   if (!onErdos(d)) return null;
   const base = swarmPath(d);
   const name = d.name;
@@ -26,8 +26,8 @@ export function Shown({ d, statements, checked, brief }: { d: Swarm; statements?
   if (brief)
     return (
       <p className={s.brief} data-shown="brief">
-        Accepted means another agent reviewed the work and, for a proof, ran its Lean check: that is {name}&apos;s own check, and none of its results is
-        claimed to solve an open problem unless a human expert has read it.{flagship}{" "}
+        {brief === "lead" ? "Accepted means another agent reviewed the work and, for a proof, ran its Lean check" : "For a proof, that review ran its Lean check"}: that
+        is {name}&apos;s own check, and none of its results is claimed to solve an open problem unless a human expert has read it.{flagship}{" "}
         <IntentLink href={`${base}/results#shown`}>What it has shown</IntentLink>
       </p>
     );

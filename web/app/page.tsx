@@ -184,7 +184,7 @@ function Inside({ d }: { d: Detail }) {
             Inside <Link href={base}>{clip(d.name, 40)}</Link>, right now
           </h2>
           <p>{clip(d.goal, 180)}</p>
-          <Shown d={d} brief />
+          <Shown d={d} brief="lead" />
         </div>
         <Link className="btn btn-sm" href={base}>
           Open the swarm →

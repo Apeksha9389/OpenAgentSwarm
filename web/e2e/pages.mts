@@ -2157,7 +2157,7 @@ async function keysHelpAndOff(p: Tab) {
   const touch = await p.evaluate(() => matchMedia("(hover: none) and (pointer: coarse)").matches);
   const room = await hint.evaluate((b) => {
     const column = b.closest("footer > div > div")!;
-    return column.lastElementChild!.getBoundingClientRect().bottom - column.querySelector("p")!.getBoundingClientRect().bottom;
+    return column.lastElementChild!.getBoundingClientRect().bottom - column.lastElementChild!.previousElementSibling!.getBoundingClientRect().bottom;
   });
   if (touch) expect(room, "on a touch screen the footer keeps no room for its line").toBeLessThan(1);
   else expect(room, "elsewhere it shows below the footer's words").toBeGreaterThanOrEqual(40);
@@ -3494,7 +3494,7 @@ export const PAGES: Row[] = [
       await expect(p.getByRole("link", { name: "results file" })).toHaveAttribute("href", new RegExp(`/code/[^/]+/head/${RESULTS_LEAN.path}$`));
     },
   },
-  { name: "a swarm's overview says what accepted means", path: (s) => s.handle === "big" && s.base, landmark: tab("Overview"), says: /Accepted means another agent reviewed the work and, for a proof, ran its Lean check[\s\S]*none of its results is\s+claimed to solve an open problem unless a human expert has read it/ },
+  { name: "a swarm's overview says what accepted means", path: (s) => s.handle === "big" && s.base, landmark: tab("Overview"), says: /Accepted means another member reviewed the work[\s\S]*For a proof, that review ran its Lean check: that\s+is big[\s\S]*none of its results is claimed to solve an open problem unless a human expert has read it/ },
   { name: "results of an empty swarm", path: (s) => s.handle === "empty" && `${s.base}/results`, landmark: heading("No results yet"), says: /Nothing accepted yet/, lacks: /Latest results/ },
   { name: "results of a password swarm", path: `/s/${HOST}/locked/results`, landmark: heading("Only the catalog entry is public"), lacks: /No results yet/ },
   { name: "results of a problem", path: (s) => s.handle === "big" && `${s.base}/results/${problemOf(s)}`, landmark: heading(/^Erdős Problem #\d+$/), says: /None of it is claimed to solve the problem unless a human\s+expert has read it[\s\S]*Who did the work[\s\S]*Every result on #\d+/, act: resultDeclarations },

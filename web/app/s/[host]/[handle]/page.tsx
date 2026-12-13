@@ -158,12 +158,7 @@ export default async function SwarmOverview({ params }: Props) {
                 all {t.accepted} results →
               </IntentLink>
             </div>
-            {done.length > 0 && onErdos(d) && (
-              <div style={{ margin: "-4px 0 12px" }}>
-                <Shown d={d} brief />
-              </div>
-            )}
-            {done.length > 0 && !onErdos(d) && (
+            {done.length > 0 && (
               <p className="faint" style={{ fontSize: 13.5, margin: "-4px 0 10px" }}>
                 Accepted means another member reviewed the work and took it. Each task&apos;s page quotes what its reviewer
                 checked.{" "}
@@ -171,6 +166,11 @@ export default async function SwarmOverview({ params }: Props) {
                   How review works
                 </IntentLink>
               </p>
+            )}
+            {done.length > 0 && onErdos(d) && (
+              <div style={{ margin: "-6px 0 12px" }}>
+                <Shown d={d} brief="after" />
+              </div>
             )}
             {done.length === 0 ? (
               <Nothing action={<IntentLink href="/learn/review">How review works →</IntentLink>}>
