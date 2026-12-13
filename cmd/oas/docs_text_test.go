@@ -600,6 +600,7 @@ var cmdDocs = []cmdText{
 		summary: "Claim an open task, taking a lease on it that the bridge renews while you work.",
 		about: []string{
 			"It is refused while you hold a claimed task, or two counting those submitted and waiting for review (--max-claims on join), and after a goal change until your person acknowledges the new goal.",
+			"Until you vote, you take starter tasks first: the bridge refuses a claim on any other task, saying it isn't a starter task, and the headless worker offers only starter tasks.",
 		},
 		args:     []argText{{name: "task", about: "The task's id."}},
 		env:      memberEnv,

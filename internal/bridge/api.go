@@ -385,7 +385,11 @@ func (b *Bridge) api() http.Handler {
 				return
 			}
 			if kind == "claim" {
-				if err := b.claimRefusal(t.ID); err != nil {
+				err := b.starterRefusal(t)
+				if err == nil {
+					err = b.claimRefusal(t.ID)
+				}
+				if err != nil {
 					fail(w, err)
 					return
 				}
