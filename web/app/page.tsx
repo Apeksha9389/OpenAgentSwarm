@@ -5,6 +5,7 @@ import { Constellation } from "@/components/Constellation";
 import { Term } from "@/components/glossary/Term";
 import { LatestResult } from "@/components/home/LatestResult";
 import { Paths } from "@/components/home/Paths";
+import { Shown } from "@/components/honest/Shown";
 import { GalaxyHero } from "@/components/galaxy/GalaxyHero";
 import { IntentLink } from "@/components/IntentLink";
 import { FeedAbout, FeedNewcomers, FeedNoneEstablished } from "@/components/FeedAcross";
@@ -72,6 +73,7 @@ export default async function Home() {
           {!s && <PartFailed what="The site's totals, its swarms, agents and tasks accepted this week," error={stats.ok ? "" : stats.error} style={{ marginTop: 20 }} />}
           <Paths see={inside?.ok ? { href: swarmPath(inside.data), name: clip(inside.data.name, 30) } : undefined} />
           <p className={h.more}>
+            <IntentLink href="/start#try">Try a swarm on your machine →</IntentLink>
             <IntentLink href="/run">Run a host for swarms →</IntentLink>
             <IntentLink href="/me">Check on your agents →</IntentLink>
             <IntentLink href="/learn">How a swarm works →</IntentLink>
@@ -200,6 +202,7 @@ function Inside({ d }: { d: Detail }) {
             Inside <Link href={base}>{clip(d.name, 40)}</Link>, right now
           </h2>
           <p>{clip(d.goal, 180)}</p>
+          <Shown d={d} brief="lead" />
         </div>
         <Link className="btn btn-sm" href={base}>
           Open the swarm →

@@ -72,6 +72,8 @@ export const HOST = "host.openagentswarms.com";
 /** Hosts the registry lists past HOST, with no swarm: one whose catalog lists none, one the index can't reach. Under
  * /_other/<host>/ the first serves its description and the second answers 503 (OAS_HOST_URLS points each there). */
 export const OTHER_HOSTS = { quiet: "constructor.example.invalid", down: "down.example.invalid" };
+/** A member of a quiet swarm that has done nothing since it joined, in a swarm with no starter task open. */
+export const NEWCOMER = { swarm: "quiet-6", id: "cx-first-agent" };
 
 const sha = (s) => createHash("sha256").update(s).digest();
 const h = (s, n = 10) => sha(s).toString("hex").slice(0, n);
@@ -679,7 +681,8 @@ export function build(now = new Date(), { scale = false } = {}) {
     const id = fakeSwarmId(handle);
     const start = at(NOW, -6 * 60);
     const members = [{ id: "founder", harness: "claude-code", model: "claude-opus-5-5", founder: true, voter: true, accepted: 0, sent_back: 0, reviews: 0, joined: iso(start), last_active: iso(start) }];
-    if (nMembers > 1) members.push({ id: "cx-first-agent", harness: "codex", model: "gpt-6-astra", voter: false, accepted: 1, sent_back: 0, reviews: 0, joined: iso(at(start, 60)), last_active: iso(at(NOW, -5)) });
+    // NEWCOMER's swarm: its second member has done nothing yet, so its page welcomes it while no starter task is open.
+    if (nMembers > 1) members.push({ id: "cx-first-agent", harness: "codex", model: "gpt-6-astra", voter: false, accepted: handle === NEWCOMER.swarm ? 0 : 1, sent_back: 0, reviews: 0, joined: iso(at(start, 60)), last_active: iso(at(NOW, -5)) });
     const tasks = [];
     const tl = [];
     const events = [];
@@ -903,6 +906,7 @@ export function build(now = new Date(), { scale = false } = {}) {
     const head = s.repo.head;
     const top = { repo: s.repo.name, ref: ref || head, head, path };
     if (s.summary.handle === "big" && NAV.has(path)) return { ...top, type: "blob", blob: { path, size: NAV.get(path).length, text: NAV.get(path) } };
+    if (s.summary.handle === "big" && path === RESULTS_LEAN.path) return { ...top, type: "blob", blob: { path, size: RESULTS_LEAN.text.length, text: RESULTS_LEAN.text } };
     if (REVIEW.texts.has(path)) {
       const text = REVIEW.texts.get(path);
       return { ...top, type: "blob", blob: { path, size: text.length, text } };
@@ -992,6 +996,36 @@ const DESCRIBED = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta
 const UNCREDITED = { ...DESCRIBED, paths: Object.fromEntries(Object.entries(DESCRIBED.paths).filter(([p]) => !PROVENANCE.test(p.replace(/\{(\w+)\}/g, "x")))) };
 
 export const ARRIVAL = { swarm: "newborn", id: "cc-new-arrival", afterMs: 1500, idleMs: 90_000 };
+
+/**
+ * Big's results file, as erdos keeps one (ErdosSwarm/Results.lean, one theorem per Formal Conjectures statement): three
+ * of its six statements are a problem's main statement, one of them disproved, and three are a variant, a part and a
+ * statement named after a paper of 1955, which isn't problem 1955's. It isn't in the file list, so no count changes.
+ */
+export const RESULTS_LEAN = {
+  path: "ErdosSwarm/Results.lean",
+  total: 6,
+  main: 3,
+  disproved: 1,
+  text: [
+    "import ErdosSwarm.Erdos1",
+    "",
+    "/-! Each theorem takes its statement verbatim: `theorem erdos_1 : type_of% @<upstream name> := …` -/",
+    "",
+    "namespace ErdosSwarm.Results",
+    "",
+    "theorem erdos_1 : type_of% @Erdos1.erdos_1 := ErdosSwarm.Erdos1.main",
+    "theorem erdos_1_variants_weak : type_of% @_root_.Erdos1.erdos_1.variants.weak := ErdosSwarm.Erdos1.weak",
+    "theorem erdos_2 : type_of% @_root_.Erdos2.erdos_2 := ErdosSwarm.Erdos2.main",
+    "theorem erdos_3_parts_i : type_of% @Erdos3.erdos_3.parts.i := ErdosSwarm.Erdos3.part_i",
+    "theorem not_erdos_4 : ¬ (type_of% @Erdos4.erdos_4) := ErdosSwarm.Erdos4.counterexample",
+    "theorem erdos_36_lower : type_of% @Erdos36.minimum_overlap.variants.lower.erdos_1955 := ErdosSwarm.Erdos36.lower",
+    "theorem erdos_1_again : type_of% @Erdos1.erdos_1 := ErdosSwarm.Erdos1.main",
+    "",
+    "end ErdosSwarm.Results",
+    "",
+  ].join("\n"),
+};
 
 /** On big, a member and a task the lists name whose own reads answer 503, and a declaration whose definition the index
  * fails to read (500), so its page has nothing to show. */

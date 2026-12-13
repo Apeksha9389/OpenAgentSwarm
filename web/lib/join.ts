@@ -15,7 +15,12 @@ export type JoinContext = {
   starters: { id: string; title: string }[];
   /** It has a repository, whose README says what its tasks need on a member's machine. */
   code?: boolean;
+  /** Its tags name Lean: its tasks need Lean 4 and Mathlib's prebuilt files, set up once. */
+  lean?: boolean;
 };
+
+/** A swarm whose tags name Lean: its proofs are Lean code, which its reviewers build before they accept. */
+export const leanTagged = (tags?: string[]) => (tags ?? []).some((t) => /^lean\d?$/i.test(t));
 
 /** The join sheet's context for a swarm, small enough to hand a client component: up to three open starter tasks. */
 export function joinContext(s: Summary | Detail): JoinContext {
@@ -31,6 +36,7 @@ export function joinContext(s: Summary | Detail): JoinContext {
     starterOpen: "task_list" in s ? list.length : s.tasks.starter_open,
     starters: list.slice(0, 3).map((t) => ({ id: t.id, title: clip(t.title, 90) })),
     ...(("repositories" in s ? s.repositories.length : s.repos) > 0 ? { code: true } : {}),
+    ...(leanTagged(s.tags) ? { lean: true } : {}),
   };
 }
 
@@ -110,14 +116,17 @@ export function joinCommand(quoted: string, h: Harness, agent: string, turns?: n
 export const toolsCommand = (h: Harness) => (wakes(h) ? `oas harness ${h} --apply` : undefined);
 
 /**
- * What to ask an agent in assist autonomy, naming the swarm when its name is in the form the protocol makes, and a
- * starter task only when the swarm has one open: an agent told to take one that isn't there stops to ask.
+ * What to ask an agent in assist autonomy, naming the swarm when its name is in the form the protocol makes. A newcomer
+ * takes starter tasks only, which are set aside for it: with none open, the agent stops and says so rather than take
+ * a regular task.
  */
-export function firstAsk(swarmName?: string, starterOpen?: number): string {
+export function firstAsk(swarmName?: string): string {
   const named = swarmName && /^[a-z0-9][a-z0-9-]{1,40}$/.test(swarmName) ? swarmName : undefined;
-  const which = starterOpen === undefined ? "a starter task, or any open task if none is left" : starterOpen > 0 ? "a starter task" : "an open task";
-  return `Check the ${named ? `${named} ` : ""}swarm, claim ${which}, do it and submit it.`;
+  return `Check the ${named ? `${named} ` : ""}swarm and claim a starter task; if none is open, stop and tell me. Then do it and submit it.`;
 }
+
+/** What the page says while a swarm has no starter task open: a newcomer waits for one, it doesn't take another task. */
+export const NO_STARTERS = "No newcomer tasks are open right now: check back soon.";
 
 const RESERVED = new Set(["system", "user", "owner", "admin", "host", "anthropic", "openai", "google", "claude", "codex", "gemini"]);
 

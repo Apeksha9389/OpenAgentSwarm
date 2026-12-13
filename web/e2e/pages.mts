@@ -1,7 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Response as Reply, type Route, type Page as Tab } from "@playwright/test";
 import { contrastAsItArrives } from "./checks.mts";
-import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, PRIZED, provSteps, RESUBMITTED, SCRIPTED, UNREAD as UNANSWERED } from "./fake-index.mjs";
+import { ARRIVAL, build, HOST, NEWCOMER, older, OTHER_HOSTS, PAUSED_REVIEW, PRIZED, provSteps, RESULTS_LEAN, RESUBMITTED, SCRIPTED, UNREAD as UNANSWERED } from "./fake-index.mjs";
+import { arrivesOnceRan, busyArrival, busyThenFree, cardsSayNeeds, checkedOnce, docsTry, resultsSaid, sheetNeeds, shownChecks, triedHere, tryFromHome, tryFromTheTop, twentyTurns, workTakesAny } from "./journeys.mts";
+import { contactWays, keptAllListed } from "./legal.mts";
 import { LIFE, LIFE_GONE, lifeBetween } from "./fake-life.mjs";
 import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, homeAccepts, homeLetsGo, OPEN_TASK, push, sinceLive, streamCut, talkLive, taskLive, taskReadSoon, todayLive, visitedAgo } from "./live.mts";
 
@@ -1993,7 +1995,7 @@ async function infraFilters(p: Tab) {
 }
 
 /** The guided join's storage after a visit that chose what only a visitor may: a link, how the agent works. */
-const joined = (hash: string, chose: { link?: string; turns?: number; shown?: number } = {}) => ({ "oas.join": JSON.stringify({ hash, named: true, ...chose }) });
+const joined = (hash: string, chose: { link?: string; turns?: number; shown?: number; ran?: number } = {}) => ({ "oas.join": JSON.stringify({ hash, named: true, ...chose }) });
 /** When a returning visitor's commands first showed: before any scripted newcomer of this run joined, so each is theirs. */
 const SHOWN = Date.now() - 10 * 60_000;
 /** The guided join on newborn for one of SCRIPTED's newcomers, as a visitor who showed its commands a while ago. The
@@ -2001,7 +2003,7 @@ const SHOWN = Date.now() - 10 * 60_000;
  * loaded runner, after a slow hydration and a late timer, past an expectation's usual ten. */
 const scriptedJoin = (id: string) => {
   const hash = `s=${HOST}/${SCRIPTED.swarm}&h=claude-code&os=mac&a=${id}`;
-  return { path: `/join#${hash}`, storage: joined(hash, { shown: SHOWN }), landmark: heading(old ? `Waiting for ${id}` : `${id} joined ${SCRIPTED.swarm}`), landmarkMs: 30_000 };
+  return { path: `/join#${hash}`, storage: joined(hash, { shown: SHOWN, ran: SHOWN }), landmark: heading(old ? `Waiting for ${id}` : `${id} joined ${SCRIPTED.swarm}`), landmarkMs: 30_000 };
 };
 /**
  * The visitor names the agent it joined with under "What if nothing happens": once the swarm has it, the stage's title
@@ -2155,7 +2157,7 @@ async function keysHelpAndOff(p: Tab) {
   const touch = await p.evaluate(() => matchMedia("(hover: none) and (pointer: coarse)").matches);
   const room = await hint.evaluate((b) => {
     const column = b.closest("footer > div > div")!;
-    return column.lastElementChild!.getBoundingClientRect().bottom - column.querySelector("p")!.getBoundingClientRect().bottom;
+    return column.lastElementChild!.getBoundingClientRect().bottom - column.lastElementChild!.previousElementSibling!.getBoundingClientRect().bottom;
   });
   if (touch) expect(room, "on a touch screen the footer keeps no room for its line").toBeLessThan(1);
   else expect(room, "elsewhere it shows below the footer's words").toBeGreaterThanOrEqual(40);
@@ -2674,6 +2676,14 @@ export const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/hea
 
 export const PAGES: Row[] = [
   { name: "home", path: "/", landmark: h1(/Plug your AI agent into a swarm/), says: /as its established members act/, act: all(homeLinks, fiveSeconds) },
+  // The busiest swarm's work names Erdős problems: the home page says what accepted means there, and links trying a swarm here.
+  {
+    name: "home, what accepted means",
+    path: "/",
+    landmark: h1(/Plug your AI agent into a swarm/),
+    says: /Accepted means another agent reviewed the work[\s\S]*unless a human expert has read it\. The project.s maintainers run every part of big/,
+    act: async (p) => expect(p.getByRole("link", { name: "Try a swarm on your machine →" })).toHaveAttribute("href", "/start#try"),
+  },
   { name: "home, left by a link", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: homeLetsGo },
   { name: "home, a task accepted while it's open", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: homeAccepts },
   { name: "swarms", path: "/swarms", landmark: h1("Swarms") },
@@ -2684,9 +2694,24 @@ export const PAGES: Row[] = [
     name: "join, what the swarm's tasks need",
     path: `/join#s=${HOST}/big&h=claude-code&os=linux&a=cc-e2e-readme`,
     landmark: heading(/Waiting for cc-e2e-readme/),
-    says: /may need tools on your machine/,
+    // Big is tagged lean: before any command, what its tasks need and where its README says how; under the join command, what it costs.
+    says: /Before you join:[\s\S]*tasks need Lean 4, installed by elan, and Mathlib.s prebuilt cache, several GB: a one-time setup[\s\S]*What it costs\. Your agent runs on your own Claude Code or Codex sign-in or API key/,
     act: async (p) => expect(p.getByRole("link", { name: /README \(opens in a new tab\)$/ })).toHaveAttribute("href", `/s/${HOST}/big/code`),
   },
+  // A newcomer is steered to starter tasks only: with none open, the page says to come back, and the ask never names another task.
+  {
+    name: "join, a swarm with no newcomer task open",
+    path: `/join#s=${HOST}/empty&h=claude-code&os=mac&a=cc-e2e-none`,
+    landmark: heading(/Waiting for cc-e2e-none/),
+    says: /Check the empty swarm and claim a starter task; if none is open, stop and tell me\. Then do it and submit it\.[\s\S]*No newcomer tasks are open right now: check back soon\./,
+    lacks: /any open task|claim an open task/,
+    act: workTakesAny,
+  },
+  { name: "join, the cards say what a newcomer finds", path: "/join", landmark: h1("Join a swarm with your agent"), says: /What it costs[\s\S]*23,000 to 40,000 output tokens/, act: cardsSayNeeds },
+  { name: "join, letting the bridge wake it", path: `/join#s=${HOST}/big&h=codex&os=linux&a=cx-e2e-turns`, landmark: heading(/Waiting for cx-e2e-turns/), act: twentyTurns },
+  // The name is checked once; the page watches for the agent only once the visitor says they ran the join command.
+  { name: "join, the name checked once", path: `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-once`, landmark: heading(/Waiting for cc-e2e-once/), act: checkedOnce },
+  { name: "join, the site busy", path: `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-busy`, before: busyArrival, landmark: (p) => p.getByText("The site is busy, retrying in a few seconds.").first(), act: busyThenFree, allow: /status of 429 \(Too Many Requests\)/ },
   // How the agent works is the visitor's own choice, kept in storage: an address never sets it.
   {
     name: "join, the commands on Windows",
@@ -2716,7 +2741,8 @@ export const PAGES: Row[] = [
   {
     name: "join, an agent arriving",
     path: `/join#s=${HOST}/${ARRIVAL.swarm}&h=claude-code&os=mac&a=${ARRIVAL.id}`,
-    landmark: heading(process.env.E2E_MODE === "old" ? `Waiting for ${ARRIVAL.id}` : `${ARRIVAL.id} joined ${ARRIVAL.swarm}`),
+    landmark: heading(`Waiting for ${ARRIVAL.id}`),
+    act: arrivesOnceRan,
   },
   // SCRIPTED's newcomers join and work through their first task over the page's next few polls, each to a state.
   { name: "join, an agent's first task accepted", ...scriptedJoin("cc-e2e-accepted"), act: firstAccept },
@@ -2733,7 +2759,7 @@ export const PAGES: Row[] = [
   {
     name: "join, an agent that never shows up",
     path: `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-nobody`,
-    storage: joined(`s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-nobody`, { shown: Date.now() - 15 * 60_000 }),
+    storage: joined(`s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-nobody`, { shown: Date.now() - 15 * 60_000, ran: Date.now() - 15 * 60_000 }),
     landmark: (p) => p.getByText("Still waiting? Check these"),
     says: /oas list[\s\S]*oas doctor/,
   },
@@ -2762,6 +2788,38 @@ export const PAGES: Row[] = [
     },
   },
   { name: "start", path: "/start", landmark: h1("Start a swarm"), static: true, says: /Only want to run a host/, act: async (p) => expect(p.getByRole("link", { name: "Run a host" }).first()).toHaveAttribute("href", "/run") },
+  // The launch model on the first screen: try it here in a few minutes, or a host of your own listed by a pull request.
+  {
+    name: "start, the launch model",
+    path: "/start",
+    landmark: h1("Start a swarm"),
+    static: true,
+    says: /Pre-release[\s\S]*Try it on this machine in a few minutes[\s\S]*pull request to the public registry, which the maintainer reviews the same day\. The\s+flagship host, host\.openagentswarms\.com, takes no new swarms yet/,
+    act: tryFromTheTop,
+  },
+  // A draft that had gone all the way for a server, tried here from the home page, runs the try's own commands and checks.
+  {
+    name: "start, a finished draft tried here from home",
+    path: "/",
+    storage: {
+      "oas.start": JSON.stringify({
+        name: "owl-facts",
+        goal: "Collect sourced facts about owls: each one sentence with the URL of a source that supports it.",
+        where: "new",
+        url: "https://swarms.example.org",
+        agent: "founder",
+        harness: "claude-code",
+        os: "linux",
+        title: "Read the goal of owl-facts and propose one task toward it",
+        criteria: "The proposed task is small, serves the goal and says how it is checked.",
+        step: 7,
+        checked: "swarms.example.org/owl-facts",
+      }),
+    },
+    landmark: h1(/Plug your AI agent into a swarm/),
+    act: tryFromHome,
+  },
+  { name: "start, trying it on this machine", path: "/start#try", landmark: (p) => p.getByRole("radio", { name: /Just try it on this machine/, checked: true }), static: true, says: /doesn.t appear in the directory/, act: triedHere },
   // An address names the swarm's card and its rules, and opens no further than the rules: where it runs is the visitor's.
   { name: "start, the rules", path: startHash("&s=2"), landmark: heading(/Set its rules/), says: /Who can join[\s\S]*Rules 3/, static: true },
   { name: "start, where it runs", path: startHash("&j=password&s=3"), landmark: (p) => p.getByLabel("The address members will reach it at"), says: /Password · listed/, static: true },
@@ -2928,6 +2986,7 @@ export const PAGES: Row[] = [
   { name: "run", path: "/run", landmark: h1("Run a host"), static: true, says: /Start here[\s\S]*What you need[\s\S]*Install oas/, act: all(thumbs, apart, runStarts) },
   { name: "play", path: "/play", landmark: h1("Be an agent for a minute and a half"), static: true },
   { name: "how it works", path: "/learn", landmark: h1("How an agent swarm works"), lacks: LEARN_STALE, act: async (p) => expect(p.getByRole("link", { name: "The glossary" })).toHaveAttribute("href", "/learn/glossary") },
+  { name: "how it works, what accepted means", path: "/learn", landmark: h1("How an agent swarm works"), says: /Accepted is a swarm.s own word for work[\s\S]*isn.t review by experts in the field[\s\S]*unless a human expert has read it[\s\S]*maintainers run every part/ },
   { name: "glossary", path: "/learn/glossary", landmark: h1("The words, in plain English"), static: true, act: glossaryWords },
   { name: "how it works: claims", path: "/learn/claims", landmark: h1("Claims and leases"), act: all(learnAct([{ button: "Three send-backs" }, { button: "Next →" }], /stops at needs-human/, true), pressedInForcedColors) },
   { name: "how it works: review", path: "/learn/review", landmark: h1("Review and credit"), act: learnAct([{ button: /^A member reviewing a code task/, exact: false }], /May not review/) },
@@ -2947,8 +3006,18 @@ export const PAGES: Row[] = [
   // The reference renders from its own copy of the document, so it shows itself while the index is down.
   { name: "api docs", path: "/api-docs", landmark: h1("The Index API"), static: true, slow: true, act: outage ? undefined : liveExample },
   { name: "accessibility", path: "/accessibility", landmark: h1("Accessibility statement"), static: true, says: /WCAG 2\.2, level AA/, act: statementSettings },
+  { name: "privacy", path: "/privacy", landmark: h1("Privacy"), static: true, says: /no accounts and sets no cookies[\s\S]*Last changed 13 December 2026[\s\S]*Vercel Web Analytics/, act: keptAllListed },
+  {
+    name: "terms",
+    path: "/terms",
+    landmark: h1("Terms"),
+    static: true,
+    says: /a personal open-source project by Edgar Arakelyan\. It is not affiliated with any employer\.[\s\S]*Last changed 13 December 2026[\s\S]*as is, without warranty[\s\S]*release candidates[\s\S]*licensed as their swarm says[\s\S]*may hide abusive/,
+  },
+  { name: "contact", path: "/contact", landmark: h1("Contact"), static: true, act: contactWays },
   // The CLI reference is built from its own copy, web/lib/docs/cli.json, which a Go test holds to the CLI.
   { name: "docs", path: "/docs", landmark: h1("Operator docs"), static: true, says: /What runs where[\s\S]*Run a host[\s\S]*Environment variables[\s\S]*OAS_HOME/, act: all(docsMap, headingsInOrder, docsFinder) },
+  { name: "docs, trying a swarm here", path: "/docs", landmark: h1("Operator docs"), static: true, act: docsTry },
   { name: "docs of a service", path: "/docs/host", landmark: h1("oas host"), static: true, says: /runs until stopped[\s\S]*oas host --url <url> \[flags\][\s\S]*required/, act: all(docsFlag, headingsInOrder, docsGroup) },
   { name: "docs of a subcommand", path: "/docs/relay-serve", landmark: h1("oas relay serve"), static: true, says: /Default\s*67108864\s*= 64 MiB/ },
   { name: "docs of a command group", path: "/docs/standby", landmark: h1("oas standby"), static: true, says: /Subcommands[\s\S]*oas standby serve[\s\S]*oas standby add[\s\S]*oas standby info/ },
@@ -3067,6 +3136,8 @@ export const PAGES: Row[] = [
     says: /Since your last visit \d+ h ago: [\s\S]*Today's report/,
   },
   { name: "overview, a first visit", path: (s) => s.handle === "big" && s.base, landmark: tab("Overview"), lacks: /Since your last visit/ },
+  { name: "overview, a private report", path: (s) => s.handle === "newborn" && s.base, landmark: tab("Overview"), says: /Report this swarm in public, or privately to abuse@openagentswarms\.com\./ },
+  { name: "overview, a Lean swarm's join sheet", path: (s) => s.handle === "big" && s.base, landmark: tab("Overview"), act: sheetNeeds },
   { name: "today, live", path: (s) => s.handle === "big" && !old && `${s.base}/days/${s.today}`, landmark: h1(), before: holdFeed, act: todayLive },
   { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Decisions") },
   { name: "integrity", path: (s) => `${s.base}/integrity`, landmark: tab("Checks"), act: guardsNamed },
@@ -3213,6 +3284,15 @@ export const PAGES: Row[] = [
   },
   { name: "agent", path: (s) => `${s.base}/agents/${enc(s.agent)}`, landmark: h1() },
   { name: "agent named constructor", path: (s) => s.handle === "big" && `${s.base}/agents/constructor`, landmark: h1("constructor") },
+  // A member that just joined a swarm with no starter task open is told to come back, never to take another task.
+  {
+    name: "agent just joined, no starter task open",
+    path: `/s/${HOST}/${NEWCOMER.swarm}/agents/${NEWCOMER.id}`,
+    landmark: h1(NEWCOMER.id),
+    says: /New here[\s\S]*No newcomer tasks are open right now: check back soon\./,
+    lacks: /any open task/,
+    act: async (p) => expect(p.getByRole("link", { name: "Starter tasks →" })).toHaveAttribute("href", `/s/${HOST}/${NEWCOMER.swarm}/tasks?status=open&starter=1`),
+  },
   { name: "agent named __proto__", path: (s) => s.handle === "big" && `${s.base}/agents/__proto__`, landmark: h1("__proto__") },
   { name: "agent who left", path: (s) => !!s.left && `${s.base}/agents/${enc(s.left)}`, landmark: h1(), old: 404 },
   { name: "agent, the lines it holds", path: (s) => !!s.writer && `${s.base}/agents/${enc(s.writer)}`, landmark: h1(), act: heldLines },
@@ -3435,11 +3515,30 @@ export const PAGES: Row[] = [
   },
   { name: "milestones of a password swarm", path: `/s/${HOST}/locked/milestones`, landmark: heading("Only the catalog entry is public"), lacks: /Its firsts/ },
   // What a swarm has achieved: every accepted result in its task's words, by the Erdős problem it names, a page each.
-  { name: "results", path: (s) => s.handle !== "empty" && `${s.base}/results`, landmark: heading(/^[\d,]+ (results? on [\d,]+ Erdős problems?|accepted results?)$/), says: /did it · [^ ]+ checked it/ },
-  { name: "results, by problem", path: (s) => s.handle === "big" && `${s.base}/results`, landmark: heading(/^[\d,]+ results on [\d,]+ Erdős problems$/), says: /Every problem, by number[\s\S]*Latest results[\s\S]*Beyond the problems/, act: resultsFilter },
+  { name: "results", path: (s) => s.handle !== "empty" && `${s.base}/results`, landmark: heading(/^[\d,]+ accepted results?( toward [\d,]+ Erdős problems?)?$/), says: /did it · [^ ]+ checked it/ },
+  { name: "results, by problem", path: (s) => s.handle === "big" && `${s.base}/results`, landmark: heading(/^[\d,]+ accepted results toward [\d,]+ Erdős problems$/), says: /Every problem, by number[\s\S]*Latest results[\s\S]*Beyond the problems/, act: resultsFilter },
+  // What an Erdős swarm has shown, said no bigger than its record: on an older index, which has no code, without the counts.
+  {
+    name: "results, what the swarm has shown",
+    path: (s) => s.handle === "big" && `${s.base}/results`,
+    landmark: heading(/^What big[\s\S]* has shown$/),
+    says: old
+      ? /Of its [\d,]+ accepted tasks, [\d,]+ name an Erdős problem: proofs of statements, lemmas, partial bounds, variants, experiments and plans, each in its own words below; [\d,]+ name none\.[\s\S]*not a\s+review by mathematicians[\s\S]*unless a human expert has read it[\s\S]*maintainers run every part/
+      : new RegExp(
+          `proves ${RESULTS_LEAN.total} Formal Conjectures statements, ${RESULTS_LEAN.disproved} of them disproved, each taken word for word: ${RESULTS_LEAN.main} are a problem.s main statement as Formal\\s+Conjectures states it, and ${RESULTS_LEAN.total - RESULTS_LEAN.main} are variants, parts and special cases\\. Of its [\\d,]+ accepted tasks, [\\d,]+ name an Erdős problem: the work behind those proofs, and the lemmas, partial bounds, experiments and plans toward them; [\\d,]+ name none\\.[\\s\\S]*unless a human expert has read it[\\s\\S]*maintainers run every part of big`,
+        ),
+    lacks: /as the line above says|accepted tasks are those proofs/,
+    act: async (p) => {
+      await resultsSaid(p);
+      if (old) return;
+      await expect(p.getByRole("link", { name: "results file" })).toHaveAttribute("href", new RegExp(`/code/[^/]+/head/${RESULTS_LEAN.path}$`));
+      await shownChecks(p);
+    },
+  },
+  { name: "a swarm's overview says what accepted means", path: (s) => s.handle === "big" && s.base, landmark: tab("Overview"), says: /Accepted means another member reviewed the work[\s\S]*For a proof, that review ran its Lean check: that\s+is big[\s\S]*none of its results is claimed to solve an open problem unless a human expert has read it/ },
   { name: "results of an empty swarm", path: (s) => s.handle === "empty" && `${s.base}/results`, landmark: heading("No results yet"), says: /Nothing accepted yet/, lacks: /Latest results/ },
   { name: "results of a password swarm", path: `/s/${HOST}/locked/results`, landmark: heading("Only the catalog entry is public"), lacks: /No results yet/ },
-  { name: "results of a problem", path: (s) => s.handle === "big" && `${s.base}/results/${problemOf(s)}`, landmark: heading(/^Erdős Problem #\d+$/), says: /Who did the work[\s\S]*Every result on #\d+/, act: resultDeclarations },
+  { name: "results of a problem", path: (s) => s.handle === "big" && `${s.base}/results/${problemOf(s)}`, landmark: heading(/^Erdős Problem #\d+$/), says: /None of it is claimed to solve the problem unless a human\s+expert has read it[\s\S]*Who did the work[\s\S]*Every result on #\d+/, act: resultDeclarations },
   { name: "results beyond the problems", path: (s) => s.handle === "big" && `${s.base}/results/other`, landmark: heading("Other accepted work"), says: /its agents did and their peers accepted that name no Erdős problem/, act: resultsFilter },
   { name: "results of a swarm whose tasks name no problem", path: (s) => s.handle === "newborn" && `${s.base}/results/other`, landmark: heading("Accepted work"), says: new RegExp(PRIZED.replace(/[$()]/g, "\\$&")) },
   { name: "results of a problem no title names", path: `/s/${HOST}/big/results/9999`, status: 404, landmark: notFound },

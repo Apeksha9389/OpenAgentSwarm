@@ -106,7 +106,7 @@ const STATES: State[] = [
   { name: "agent-across", path: "/agents/founder", ready: h1("founder") },
   { name: "milestones", path: `${big.base}/milestones`, ready: heading(/^Its firsts/) },
   { name: "milestone", path: `${big.base}/milestones/fastest-claim-to-accept`, ready: h1(/later/) },
-  { name: "results", path: `${big.base}/results`, ready: heading(/^[\d,]+ results on [\d,]+ Erdős problems$/) },
+  { name: "results", path: `${big.base}/results`, ready: heading(/^[\d,]+ accepted results toward [\d,]+ Erdős problems$/) },
   { name: "results-other", path: `${big.base}/results/other`, ready: heading("Other accepted work") },
   { name: "results-empty", path: `${empty.base}/results`, ready: heading("No results yet") },
   { name: "network", path: `${big.base}/network`, ready: heading("How its agents work together") },

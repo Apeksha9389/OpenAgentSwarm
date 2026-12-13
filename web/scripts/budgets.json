@@ -23,7 +23,7 @@
     "/infrastructure": 165,
     "/s/[host]/[handle]/plans/[plan]": 166,
     "/s/[host]/[handle]/integrity": 165,
-    "/start": 162,
+    "/start": 163,
     "/s/[host]/[handle]/agents": 165,
     "/s/[host]/[handle]/talk": 167,
     "/s/[host]/[handle]/days": 164,
@@ -31,7 +31,7 @@
     "/s/[host]/[handle]/today": 164,
     "/s/[host]/[handle]/weeks": 164,
     "/s/[host]/[handle]/weeks/[week]": 164,
-    "/join": 158,
+    "/join": 159,
     "/s/[host]/[handle]/code/[repo]/decl/[name]": 160,
     "/status": 160,
     "/s/[host]/[handle]/milestones/[slug]": 161,
@@ -79,7 +79,10 @@
     "/this-week": 148,
     "/accessibility": 148,
     "/hidden/[what]": 147,
-    "/embed/hidden": 148
+    "/embed/hidden": 148,
+    "/privacy": 147,
+    "/terms": 147,
+    "/contact": 147
   },
   "css": {
     "/s/[host]/[handle]/tasks/[task]": 30,
@@ -111,7 +114,7 @@
     "/agents/[id]": 20,
     "/embed/[host]/[handle]/agents/[id]": 19,
     "/s/[host]/[handle]/milestones": 22,
-    "/s/[host]/[handle]/results": 21,
+    "/s/[host]/[handle]/results": 22,
     "/s/[host]/[handle]/results/[group]": 21,
     "/s/[host]/[handle]/results/[group]/[page]": 21,
     "/s/[host]/[handle]/watch": 22,
@@ -160,6 +163,9 @@
     "/_not-found": 17,
     "/accessibility": 19,
     "/hidden/[what]": 17,
-    "/embed/hidden": 18
+    "/embed/hidden": 18,
+    "/privacy": 18,
+    "/terms": 18,
+    "/contact": 18
   }
 }

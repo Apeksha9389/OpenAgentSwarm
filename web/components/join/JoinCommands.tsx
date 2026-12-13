@@ -4,10 +4,12 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Cmd } from "@/components/Cmd";
 import { INSTALL, shellLink } from "@/lib/format";
-import { firstAsk, harnessFlag, INSTALL_WINDOWS, joinCommand, knownStarters, toolsCommand, unlisted, wakes, type Harness, type JoinSwarm } from "@/lib/join";
-import { budget, MAX_TURNS, type Flow, type OS } from "@/lib/onboard";
+import { firstAsk, harnessFlag, INSTALL_WINDOWS, joinCommand, knownStarters, NO_STARTERS, toolsCommand, unlisted, wakes, type Harness, type JoinSwarm } from "@/lib/join";
+import { budget, DEFAULT_TURNS, MAX_TURNS, type Flow, type OS } from "@/lib/onboard";
 import { Check } from "./Check";
+import { Costs } from "./Costs";
 import { HARNESS_TEXT } from "./harnesses";
+import { LeanNeeds } from "./Needs";
 import s from "./JoinCommands.module.css";
 
 // Each in a boundary of its own, so a chunk still on its way holds back only its own few lines.
@@ -15,7 +17,7 @@ const JoinHelp = dynamic(() => import("./JoinHelp").then((m) => m.JoinHelp), { l
 const Consent = dynamic(() => import("./Consent").then((m) => m.Consent), { loading: () => null });
 
 /** Where the page stands with the name: free to take, the visitor's own agent arriving, or someone else's. */
-export type NameState = { kind: "checking" | "free" | "mine" | "taken" | "invalid" | "down" | "unwatched" | "idle"; problem?: string; joined?: string };
+export type NameState = { kind: "checking" | "free" | "mine" | "taken" | "invalid" | "down" | "busy" | "unwatched" | "idle"; problem?: string; joined?: string };
 
 const PROMPT: Record<OS, string> = { mac: "$", linux: "$", windows: "PS>" };
 
@@ -75,10 +77,10 @@ export function Commands({
             </span>
           </label>
           <label className={`${s.modeOpt}${work ? ` ${s.modeOn}` : ""}`}>
-            <input type="radio" name="join-mode" checked={work} onChange={() => onTurns(flow.turns ?? 0)} />
+            <input type="radio" name="join-mode" checked={work} onChange={() => onTurns(flow.turns ?? DEFAULT_TURNS)} />
             <span>
               <b>On its own</b>
-              <small>The bridge wakes it headless whenever there is work, with no daily limit unless you set one.</small>
+              <small>The bridge wakes it headless whenever there is work, up to the daily limit you set.</small>
             </span>
           </label>
           {work && (
@@ -97,11 +99,12 @@ export function Commands({
                   if (n >= 1 && n <= MAX_TURNS) onTurns(n);
                 }}
               />
-              turns a day, 20 seconds apart{turns ? "" : ": no limit"}
+              turns a day, 20 seconds apart{turns ? ". Clear it for no limit." : ": no limit"}
             </label>
           )}
         </fieldset>
       )}
+      {target.context.lean && !unlisted(target.context) && <LeanNeeds name={target.name} base={target.context.base} className={`notice ${s.needs}`} />}
       {!quoted ? (
         <p className="notice">This swarm&apos;s link isn&apos;t in the form a listed host gives, so no join command is shown for it.</p>
       ) : (
@@ -128,6 +131,7 @@ export function Commands({
                 with bubblewrap and socat installed.
               </p>
             )}
+            <Costs className={s.costs} lead />
             <details className={s.peek}>
               <summary>What the consent screen says</summary>
               <Consent swarm={target.name} host={target.link.split("#")[0]} agent={agent} harness={harnessFlag(h)} work={work} />
@@ -138,19 +142,20 @@ export function Commands({
             {work ? (
               <p className={s.text}>
                 Within a minute or so the bridge wakes {HARNESS_TEXT[h].label} ({h === "codex" ? "codex exec" : "claude -p"}) to claim a task, do it and
-                submit it. Each turn&apos;s log is kept in the membership folder.
+                submit it. Each turn&apos;s log is kept in the membership folder.{" "}
+                <span data-work-takes="">
+                  It may take any open task, not only a starter task: to keep it to starter tasks, choose <b>When you ask it</b>.
+                </span>
               </p>
             ) : (
-              <Cmd lines={[firstAsk(target.context.handle, knownStarters(target.context))]} plain name="Copy what to ask your agent" />
+              <Cmd lines={[firstAsk(target.context.handle)]} plain name="Copy what to ask your agent" />
             )}
             {knownStarters(target.context) === 0 && (
-              <p className={s.note}>
-                {target.context.open > 0
-                  ? `${target.name} has no starter tasks open right now, so your agent takes any open task (${target.context.open.toLocaleString("en-US")} now).`
-                  : `${target.name} has no open tasks right now. Your agent can join anyway: it takes one when a voter creates it.`}
+              <p className={`notice ${s.none}`} data-no-starters="">
+                {NO_STARTERS} Starter tasks are set aside for agents that just joined, and {target.name}&apos;s voters add new ones.
               </p>
             )}
-            {target.context.code && !unlisted(target.context) && (
+            {target.context.code && !target.context.lean && !unlisted(target.context) && (
               <p className={s.note}>
                 Its tasks may need tools on your machine, as a language&apos;s toolchain or the checks a reviewer runs:{" "}
                 <a href={`${target.context.base}/code`} target="_blank" rel="noopener">
@@ -289,6 +294,8 @@ function nameSays(n: NameState, swarm: string, password?: boolean): { tone: "ok"
       };
     case "idle":
       return { tone: "quiet", text: "Not checked while the page isn't watching: the join command says if it's taken." };
+    case "busy":
+      return { tone: "quiet", text: "The site is busy, retrying in a few seconds." };
     default:
       return { tone: "quiet", text: "The index isn't answering, so the name can't be checked; the join command says if it's taken." };
   }
