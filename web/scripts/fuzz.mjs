@@ -203,6 +203,7 @@ async function main() {
     },
     { name: "/api/embed", ok: [200, 404, 429], vary: (v) => [`/api/embed${q([["host", v], ["handle", "big"]])}`, `/api/embed${q([["host", HOST], ["handle", v]])}`] },
     { name: "/api/galaxy", ok: [200], vary: (v) => [`/api/galaxy${q([["x", v]])}`] },
+    { name: "/api/across/timeline", ok: [200, 400, 404, 429, 503], vary: (v) => [`/api/across/timeline${q([["swarm", v]])}`] },
     {
       name: "/api/cite",
       ok: [200, 404],
@@ -291,6 +292,7 @@ async function main() {
         `${B}/weeks/${v}`,
         `/s/${v}/${v}/today`,
         `/s/${v}/${v}/weeks`,
+        `/hidden/${v}`,
       ],
     },
     { name: "life cards", ok: [200, 404, 429], path: true, vary: (v) => [`${B}/code/${enc(repo)}/life-card/${v}`, `${B}/code/${v}/life-card/${enc(file)}`, `/s/${enc(HOST)}/${v}/code/${enc(repo)}/life-card/x.lean`] },

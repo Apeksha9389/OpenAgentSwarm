@@ -1,8 +1,8 @@
 /** The commands the guided start shows, built from what the visitor chose and quoted for the shell that runs them. */
 
 import { INSTALL, REPO } from "./format";
-import { harnessFlag, INSTALL_WINDOWS } from "./join";
-import { listOf, tagList, WINDOWS, type HostURL, type Start } from "./start";
+import { AGENT_PREFIX, harnessFlag, INSTALL_WINDOWS, toolsCommand, type Harness } from "./join";
+import { listOf, LOCAL_URL, tagList, WINDOWS, type HostURL, type Start } from "./start";
 
 export type Shell = "sh" | "ps";
 
@@ -124,7 +124,9 @@ export type Check = { title: string; block: Block; expect: string };
  * The reads that prove a host answers, each run where the founder is: in PowerShell on Windows, as curl.exe, since
  * Windows PowerShell's curl is another command.
  */
-export function checks(s: Start, u: HostURL): Check[] {
+export function checks(given: Start, u: HostURL): Check[] {
+  const local = given.where === "local";
+  const s: Start = local ? { ...given, witnesses: "", standby: "", relay: "" } : given;
   const shell: Shell = s.os === "windows" ? "ps" : "sh";
   const get = (url: string): Block => ({ shell, items: [{ cmd: [`${shell === "ps" ? "curl.exe" : "curl"} -fsS ${arg(url, shell)}`] }] });
   const curl = (path: string) => get(`${u.url}${path}`);
@@ -146,7 +148,7 @@ export function checks(s: Start, u: HostURL): Check[] {
       expect: `{"entries":…,"goal":"…","root":"sha256:…","round":…,"swarm":"oas1…"} with your goal, and an entry count that grows as the host ticks.`,
     },
   ];
-  if (s.listed)
+  if (s.listed && !local)
     out.push({
       title: "Its host's catalog lists it",
       block: curl("/.well-known/ai-catalog.json"),
@@ -162,11 +164,19 @@ export function checks(s: Start, u: HostURL): Check[] {
     });
   if (s.relay.trim())
     out.push({ title: `The relay at ${s.relay.trim()}`, block: get(s.relay.trim().replace(/\/$/, "") + "/relay/v1/info"), expect: 'its "name" and "vkey".' });
-  out.push({
-    title: "Your founder's bridge checks it all",
-    block: { shell, items: [{ cmd: ["oas doctor"] }] },
-    expect: `under ${s.name}/${s.agent}, ok for the bridge, the host, a final checkpoint and alarms${unnamed(s) ? `, and a WARN for the ${unnamed(s)} it doesn't name yet, which voters can name later` : ""}${listOf(s.standby).length ? ". A standby warns until it keeps a copy and has cosigned a checkpoint" : ""}.`,
-  });
+  out.push(
+    local
+      ? {
+          title: "Your agents' bridges check it all",
+          block: { shell, items: [{ cmd: ["oas doctor"] }] },
+          expect: `under ${s.name}/${s.agent} and ${s.name}/${secondAgent(s).agent}, ok for the bridge, the host, a final checkpoint and alarms; a WARN for the standby and the relay, which a swarm on this machine can't have; and a WARN under isolation, as one of them runs Codex, whose sessions can read the other memberships' keys. Expected for a try; if you're in another swarm too, its memberships are listed and that warning covers its keys.`,
+        }
+      : {
+          title: "Your founder's bridge checks it all",
+          block: { shell, items: [{ cmd: ["oas doctor"] }] },
+          expect: `under ${s.name}/${s.agent}, ok for the bridge, the host, a final checkpoint and alarms${unnamed(s) ? `, and a WARN for the ${unnamed(s)} it doesn't name yet, which voters can name later` : ""}${listOf(s.standby).length ? ". A standby warns until it keeps a copy and has cosigned a checkpoint" : ""}.`,
+        },
+  );
   return out;
 }
 
@@ -251,3 +261,46 @@ export function checkEntryBlock(entry: Record<string, string>): Block {
 }
 
 export const EDIT_HOSTS = `${REPO}/edit/main/registry/hosts.json`;
+
+/** A host on this machine only, as the README's quickstart starts one: its log in ./oas-host, reached at LOCAL_URL. */
+export const localHostBlock = (shell: Shell): Block => ({ shell, items: [{ cmd: [`oas host --dir ./oas-host --url ${LOCAL_URL} --listen ${LOCAL_URL.replace(/^http:\/\//, "")}`] }] });
+
+/** A swarm on this machine names no witness, standby or relay: nothing elsewhere can reach its host. */
+export const localCreateBlock = (s: Start, shell: Shell): Block => createBlock({ ...s, witnesses: "", standby: "", relay: "" }, { url: LOCAL_URL, host: LOCAL_URL.slice(7), https: false }, shell);
+
+/** The second agent a try on this machine joins with, in the other harness oas wires up itself. */
+export function secondAgent(s: Pick<Start, "agent" | "harness">): { harness: Harness; agent: string } {
+  const harness: Harness = s.harness === "codex" ? "claude-code" : "codex";
+  const agent = `${AGENT_PREFIX[harness]}-newcomer`;
+  return { harness, agent: agent === s.agent ? `${agent}-2` : agent };
+}
+
+/**
+ * The share link `oas create` printed for a swarm on this machine, found in what the visitor pasted: the link alone,
+ * quoted or not, or the whole Share line. Only the form oas makes for this host and name, so it is safe in a command.
+ */
+export function localLink(pasted: string, name: string): string | undefined {
+  const m = new RegExp(`${LOCAL_URL.replace(/[.:/]/g, "\\$&")}/s/${name.replace(/-/g, "\\-")}#oas1[a-z2-7]{52}`).exec(pasted);
+  return m && new RegExp(`(^|[\\s'"])${m[0].replace(/[.:/#\\-]/g, "\\$&")}($|[\\s'"])`).test(pasted) ? m[0] : undefined;
+}
+
+export const secondJoinBlock = (link: string, second: { harness: Harness; agent: string }, shell: Shell): Block => ({
+  shell,
+  items: [{ cmd: [`oas join ${arg(link, shell)} --harness ${second.harness} --agent ${second.agent}`] }],
+});
+
+/** What takes a harness's swarm tools away, so it can be given another membership's: Claude Code won't add a server
+ * under a name it already has. */
+const UNTOOL: Partial<Record<Harness, string>> = { "claude-code": "claude mcp remove --scope user swarm", codex: "codex mcp remove swarm" };
+
+/** The swarm tools removed from each harness a try on this machine gives them to, for a visitor already in another swarm. */
+export function localUntoolsBlock(s: Pick<Start, "harness">, second: { harness: Harness }, shell: Shell): Block | undefined {
+  const cmds = [...new Set([s.harness, second.harness])].flatMap((h) => (UNTOOL[h] ? [UNTOOL[h]] : []));
+  return cmds.length ? { shell, items: cmds.map((c) => ({ cmd: [c] })) } : undefined;
+}
+
+/** Each agent's harness given the swarm's tools, for the harnesses oas wires up itself. */
+export function localToolsBlock(s: Pick<Start, "agent" | "harness">, second: { harness: Harness; agent: string }, shell: Shell): Block {
+  const mine = toolsCommand(s.harness);
+  return { shell, items: [...(mine ? [{ cmd: [`${mine.replace(/ --apply$/, "")} --agent ${s.agent} --apply`] }] : []), { cmd: [`oas harness ${second.harness} --agent ${second.agent} --apply`] }] };
+}
