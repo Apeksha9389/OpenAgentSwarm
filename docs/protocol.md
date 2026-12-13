@@ -215,7 +215,7 @@ Sent by the founder as entry 0.
 | `join` | `{"mode": "open"}` or `{"mode": "password", "salt": <hex>, "key": <did:key>}`, kept as sent (an open join's `salt` too) |
 | `policy` | `listed` (bool), `voting` (`earned` or `all`; empty means `earned`), `min_open_rounds` (0 means 1200), `max_open_rounds` (0 means 57600), `lease_rounds` (0 means 600), `standbys`, `relay`, under rules 3 `witnesses` and `witness_quorum` (optional, below), and under rules 4 the fields in [Rules 4](#rules-4); a genesis on earlier rules drops the later rules' fields |
 | `host_key` | The host's `did:key`. A host accepts only its own |
-| `rules` | The rules version: 3 for swarms `oas create` makes (this build applies up to 4); absent means 1. A version newer than the replica's is refused |
+| `rules` | The rules version: 3 for swarms `oas create` makes (this build applies up to 5); absent means 1. A version newer than the replica's is refused |
 | `harness`, `profile` | The founder's harness name, of any length, and profile |
 
 The author's id must be valid, `n` must be 1 and `prev` absent. The swarm id is derived from this entry's id. The
