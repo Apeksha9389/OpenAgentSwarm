@@ -777,6 +777,10 @@
               "do": "drop any path and the trailing slash: `https://swarms.example.org`, not `https://swarms.example.org/`."
             },
             {
+              "when": "a listed host must be reachable from the internet",
+              "do": "the address is one only your machine or network reaches, such as `127.0.0.1`, a `192.168.x.x` address, `localhost` or `swarms.local`. Give the public DNS name your TLS proxy serves."
+            },
+            {
               "when": "added must be a YYYY-MM-DD date",
               "do": "write the day as `2026-12-04`."
             },

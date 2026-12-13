@@ -16,7 +16,10 @@ A host is added by pull request. Each entry is:
 }
 ```
 
-- `url` is the host's bare https address, with no path, query or trailing slash.
+- `url` is the host's bare https address, with no path, query or trailing slash, and one anyone on the internet can
+  reach: not a loopback, private (RFC 1918 or IPv6 ULA), link-local, shared (RFC 6598) or unspecified IP address, nor a
+  `localhost`, `.local`, `.internal` or single-label name. The check reads the address as written and doesn't look the
+  name up in DNS.
 - `name` and `operator` are required; `operator` is who answers for the host.
 - `added` is the day the entry was added, `YYYY-MM-DD`.
 
