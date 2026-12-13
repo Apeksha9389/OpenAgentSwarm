@@ -21,6 +21,20 @@ import (
 // at the a2a route: the host's own appends, a relay's messages it drains and a takeover's forced inclusion, never pass
 // through them.
 
+// Limits bound what members send a host over HTTP, each off at 0. JoinsPerMin, after a burst of JoinBurst, bounds one
+// swarm's member.join messages; IPJoinsPerHour bounds those from one client address across the host's swarms, and
+// IPPerMin every message from one, whatever key signed it.
+type Limits struct {
+	JoinsPerMin    int
+	JoinBurst      int
+	IPJoinsPerHour int
+	IPPerMin       int
+	// JoinPauseFile, if set, is a file whose presence has the host refuse every member.join sent over HTTP.
+	JoinPauseFile string
+	// TrustedProxies are the peers whose X-Forwarded-For the host reads a request's client address from.
+	TrustedProxies []netip.Prefix
+}
+
 // rateLimited is the JSON-RPC code of a message the host turns away for its limits rather than its rules. A member's
 // bridge doesn't relay it: an honest host would look like a censor.
 const rateLimited = -32005

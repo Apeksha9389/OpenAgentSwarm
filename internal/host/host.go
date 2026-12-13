@@ -16,7 +16,6 @@ import (
 	"iter"
 	"log"
 	"net/http"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -70,17 +69,7 @@ type Config struct {
 	// Rules, if set, is the newest rules version this host applies instead of state.RulesVersion, so a test can run
 	// a host of another release beside this build's bridges.
 	Rules int
-	// The limits on what members send over HTTP (throttle.go), each off at 0. JoinsPerMin, after a burst of JoinBurst,
-	// bounds one swarm's member.join messages; IPJoinsPerHour bounds those from one client address across the host's
-	// swarms, and IPPerMin every message from one, whatever key signed it.
-	JoinsPerMin    int
-	JoinBurst      int
-	IPJoinsPerHour int
-	IPPerMin       int
-	// JoinPauseFile, if set, is a file whose presence has the host refuse every member.join sent over HTTP.
-	JoinPauseFile string
-	// TrustedProxies are the peers whose X-Forwarded-For the host reads a request's client address from.
-	TrustedProxies []netip.Prefix
+	Limits
 }
 
 // Host serves swarms.

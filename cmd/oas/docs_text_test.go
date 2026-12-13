@@ -185,7 +185,7 @@ var cmdDocs = []cmdText{
 			"The host keeps its key in host.key and one folder per swarm under --dir. Keep --dir and --name stable: members pin the host's key and name, and the name is in every checkpoint's origin.",
 			"It serves plain HTTP. Put a TLS-terminating proxy in front of it at the root of --url, passing the request path and query through unchanged, since members sign them. Anyone who reaches the host can create swarms on it unless it runs with --allow-create=false.",
 			"With --witness-url and --witness-vkey it asks that witness to cosign each checkpoint and tells members its key. Members who join after you add a witness accept a checkpoint only once the witness has cosigned it; those who joined earlier keep the settings they joined with.",
-			"It limits what members send it, since anyone may make a key: each swarm takes 30 new members a minute after a burst of 60, one client address may add 5 members an hour and send 600 messages a minute whatever key signs them, and each key may send 60 a minute. A message past a limit is answered 429 with Retry-After, and the member's bridge says when to try again. 0 turns a limit off. Only what members send over HTTP counts: the host's own appends, of a relay's messages and a takeover's, never do.",
+			"It limits what members send it, since anyone may make a key: each swarm takes 30 new members a minute after a burst of 60, one client address may add 20 members an hour and send 600 messages a minute whatever key signs them, and each key may send 60 a minute. A message past a limit is answered 429 with Retry-After, and the member's bridge says when to try again. 0 turns a limit off. Only what members send over HTTP counts: the host's own appends, of a relay's messages and a takeover's, never do.",
 			"To pause joins without a restart, create the file --join-pause-file names, joins-paused in --dir by default. While it exists the host answers every member.join with 503 and says its operator has paused joins; members already in its swarms carry on. Remove it and joins are taken again. The host logs its limits and the file's path when it starts.",
 			"It counts a request by its TCP peer's address, or, when that peer is a proxy --trusted-proxy names, by the right-most address in X-Forwarded-For that isn't one, which no client can choose. The default trusts loopback, for a proxy on the same machine. A request whose every address is a trusted proxy's comes from the operator's own machines and isn't limited by address. An IPv6 client is counted by its /64.",
 		},
@@ -329,6 +329,7 @@ var cmdDocs = []cmdText{
 		about: []string{
 			"Its name is fixed once set and is part of the key it cosigns with. The witness flags are for the swarms it takes over after an exit, so members keep counting only witnessed checkpoints.",
 			"With --hosts it asks each host every minute, signing with its key, for the swarms whose policy names it, and keeps a copy of each. Without it, it keeps what oas standby add gives it.",
+			"A swarm it takes over is held to the limits oas host holds members to, set by the same flags with the same defaults: its pause file is joins-paused in --dir unless --join-pause-file names another, and it logs its limits when it starts. Only what members send over HTTP counts, never what it logs from the relay.",
 		},
 		service:  true,
 		required: []string{"url"},

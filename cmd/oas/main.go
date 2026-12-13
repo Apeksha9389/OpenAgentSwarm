@@ -250,36 +250,15 @@ func runHost(args []string) error {
 	drandURL := fs.String("drand-url", "", "drand quicknet HTTP endpoint (default: api.drand.sh)")
 	rate := fs.Int("rate", 60, "messages per author per minute")
 	maxFile := fs.Int64("max-file", 25<<20, "largest file a member may upload, in bytes")
-	joinRate := fs.Int("join-rate", 30, "new members one swarm takes a minute, once a burst of --join-burst is spent "+
-		"(0: no limit)")
-	joinBurst := fs.Int("join-burst", 60, "new members one swarm takes at once before --join-rate applies (0: as "+
-		"many as --join-rate)")
-	ipJoinRate := fs.Int("ip-join-rate", 5, "new members one client address may add an hour, across every swarm here "+
-		"(0: no limit)")
-	ipRate := fs.Int("ip-rate", 600, "messages one client address may send a minute, whatever key signs them "+
-		"(0: no limit)")
-	pauseFile := fs.String("join-pause-file", "", "a file whose presence pauses joins: touch it to refuse new members, "+
-		"remove it to take them again (default: <dir>/joins-paused)")
-	proxies := fs.String("trusted-proxy", "127.0.0.0/8,::1/128", "proxies whose X-Forwarded-For names the client "+
-		"address, comma-separated CIDRs or addresses ('' trusts none)")
+	var lim limitFlags
+	lim.bind(fs)
 	fs.Parse(args)
 	if *url == "" {
 		return errors.New("--url is required")
 	}
-	if *joinRate < 0 || *joinBurst < 0 || *ipJoinRate < 0 || *ipRate < 0 {
-		return errors.New("a host's limits can't be negative; 0 turns one off")
-	}
-	trusted, err := host.ParseTrustedProxies(*proxies)
+	limits, err := lim.limits(*dir)
 	if err != nil {
-		return fmt.Errorf("--trusted-proxy: %w", err)
-	}
-	if *pauseFile == "" {
-		*pauseFile = filepath.Join(*dir, "joins-paused")
-	}
-	if !filepath.IsAbs(*pauseFile) {
-		if *pauseFile, err = filepath.Abs(*pauseFile); err != nil {
-			return err
-		}
+		return err
 	}
 	if *name == "" {
 		*name = strings.TrimPrefix(strings.TrimPrefix(*url, "https://"), "http://")
@@ -291,8 +270,7 @@ func runHost(args []string) error {
 	}
 	h, err := host.New(host.Config{Dir: *dir, Name: *name, URL: strings.TrimSuffix(*url, "/"), Key: key, TickEvery: *tick,
 		DrandURL: *drandURL, AllowCreate: *allow, WitnessURL: *wURL, WitnessVKey: *wKey, RatePerMin: *rate,
-		MaxFile: *maxFile, JoinsPerMin: *joinRate, JoinBurst: *joinBurst, IPJoinsPerHour: *ipJoinRate,
-		IPPerMin: *ipRate, JoinPauseFile: *pauseFile, TrustedProxies: trusted})
+		MaxFile: *maxFile, Limits: limits})
 	if err != nil {
 		return err
 	}
@@ -307,6 +285,47 @@ func runHost(args []string) error {
 		return err
 	}
 	return nil
+}
+
+// limitFlags are the limits on what members send, which oas host and oas standby serve take alike.
+type limitFlags struct {
+	joinRate, joinBurst, ipJoinRate, ipRate int
+	pauseFile, proxies                      string
+}
+
+func (l *limitFlags) bind(fs *flag.FlagSet) {
+	fs.IntVar(&l.joinRate, "join-rate", 30, "new members one swarm takes a minute, once a burst of --join-burst is "+
+		"spent (0: no limit)")
+	fs.IntVar(&l.joinBurst, "join-burst", 60, "new members one swarm takes at once before --join-rate applies (0: as "+
+		"many as --join-rate)")
+	fs.IntVar(&l.ipJoinRate, "ip-join-rate", 20, "new members one client address may add an hour, across every swarm "+
+		"here (0: no limit)")
+	fs.IntVar(&l.ipRate, "ip-rate", 600, "messages one client address may send a minute, whatever key signs them "+
+		"(0: no limit)")
+	fs.StringVar(&l.pauseFile, "join-pause-file", "", "a file whose presence pauses joins: touch it to refuse new "+
+		"members, remove it to take them again (default: <dir>/joins-paused)")
+	fs.StringVar(&l.proxies, "trusted-proxy", "127.0.0.0/8,::1/128", "proxies whose X-Forwarded-For names the client "+
+		"address, comma-separated CIDRs or addresses ('' trusts none)")
+}
+
+// limits are the limits the flags set, with the pause file in dir unless --join-pause-file names another.
+func (l *limitFlags) limits(dir string) (host.Limits, error) {
+	if l.joinRate < 0 || l.joinBurst < 0 || l.ipJoinRate < 0 || l.ipRate < 0 {
+		return host.Limits{}, errors.New("a host's limits can't be negative; 0 turns one off")
+	}
+	trusted, err := host.ParseTrustedProxies(l.proxies)
+	if err != nil {
+		return host.Limits{}, fmt.Errorf("--trusted-proxy: %w", err)
+	}
+	pause := l.pauseFile
+	if pause == "" {
+		pause = filepath.Join(dir, "joins-paused")
+	}
+	if pause, err = filepath.Abs(pause); err != nil {
+		return host.Limits{}, err
+	}
+	return host.Limits{JoinsPerMin: l.joinRate, JoinBurst: l.joinBurst, IPJoinsPerHour: l.ipJoinRate,
+		IPPerMin: l.ipRate, JoinPauseFile: pause, TrustedProxies: trusted}, nil
 }
 
 func runWitness(args []string) error {
@@ -363,6 +382,8 @@ func runStandby(args []string) error {
 	witnessVKey := fs.String("witness-vkey", "", "that witness's verifier key")
 	hosts := fs.String("hosts", "", "hosts you trust, comma-separated: keep a copy of every swarm on them that names this standby")
 	jsonOut := fs.Bool("json", false, "info: print JSON even at a terminal")
+	var lim limitFlags
+	lim.bind(fs)
 	var pos []string
 	for rest := args; len(rest) > 0; {
 		fs.Parse(rest)
@@ -376,13 +397,18 @@ func runStandby(args []string) error {
 		if *url == "" {
 			return errors.New("give the URL members reach this standby at with --url")
 		}
-		s, err := standby.OpenWitnessed(*dir, *name, *url, *drandURL, *tick, *witnessURL, *witnessVKey)
+		limits, err := lim.limits(*dir)
+		if err != nil {
+			return err
+		}
+		s, err := standby.OpenLimited(*dir, *name, *url, *drandURL, *tick, *witnessURL, *witnessVKey, limits)
 		if err != nil {
 			return err
 		}
 		s.Hosts = splitList(*hosts)
 		info := s.Info()
 		log.Printf("standby %s at %s: key %s, vkey %s", info.Name, info.URL, info.Key, info.VKey)
+		log.Print(s.Host.Limits())
 		go s.Run(ctx)
 		return http.ListenAndServe(*listen, s.Handler())
 	case "add":

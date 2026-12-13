@@ -175,7 +175,7 @@ func mustLimit(t *testing.T, what string, a answer, retry string, says ...string
 // TestJoinsPerSwarmAreLimited: a swarm takes a burst of joins, then joins at its rate; one more is refused with 429,
 // when to try again, and words a person reads, while another swarm and the members' own messages go on.
 func TestJoinsPerSwarmAreLimited(t *testing.T) {
-	b := newLimitBed(t, Config{JoinsPerMin: 2, JoinBurst: 3})
+	b := newLimitBed(t, Config{Limits: Limits{JoinsPerMin: 2, JoinBurst: 3}})
 	other := b.create("other")
 	var first *sender
 	for i, from := range []string{"203.0.113.1:1", "203.0.113.2:1", "203.0.113.3:1"} {
@@ -202,7 +202,7 @@ func TestJoinsPerSwarmAreLimited(t *testing.T) {
 // the members' own posts, and requests from the operator's own machines aren't held back by it.
 func TestJoinsPerAddressAreLimited(t *testing.T) {
 	loopback, _ := ParseTrustedProxies("127.0.0.0/8,::1")
-	b := newLimitBed(t, Config{IPJoinsPerHour: 2, TrustedProxies: loopback})
+	b := newLimitBed(t, Config{Limits: Limits{IPJoinsPerHour: 2, TrustedProxies: loopback}})
 	other := b.create("other")
 	const proxy = "127.0.0.1:40000"
 	alice := b.member("limits", "alice")
@@ -233,7 +233,7 @@ func TestJoinsPerAddressAreLimited(t *testing.T) {
 // TestMessagesPerAddressAreLimitedAcrossKeys: one client address sends at most so many messages a minute, whichever
 // of its keys signs them; another address goes on, and the address sends again once its bucket refills.
 func TestMessagesPerAddressAreLimitedAcrossKeys(t *testing.T) {
-	b := newLimitBed(t, Config{IPPerMin: 4})
+	b := newLimitBed(t, Config{Limits: Limits{IPPerMin: 4}})
 	const from = "203.0.113.9:6000"
 	keys := []*sender{b.joined(b.member("limits", "alice")), b.joined(b.member("limits", "bob")),
 		b.joined(b.member("limits", "carol"))}
@@ -264,7 +264,7 @@ func TestAKeyOverItsRateIsToldWhenToTryAgain(t *testing.T) {
 // and members go on as before; once it is gone joins are taken again, without a restart.
 func TestTheJoinPauseFilePausesJoins(t *testing.T) {
 	pause := filepath.Join(t.TempDir(), "joins-paused")
-	b := newLimitBed(t, Config{JoinPauseFile: pause})
+	b := newLimitBed(t, Config{Limits: Limits{JoinPauseFile: pause}})
 	alice := b.member("limits", "alice")
 	mustTake(t, "a join before the pause", b.join(alice, "203.0.113.1:1"))
 	if err := os.WriteFile(pause, nil, 0o644); err != nil {
@@ -291,7 +291,7 @@ func TestTheClientAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &Host{cfg: Config{TrustedProxies: trusted}}
+	h := &Host{cfg: Config{Limits: Limits{TrustedProxies: trusted}}}
 	for _, c := range []struct {
 		peer    string
 		xff     []string
@@ -348,9 +348,9 @@ func TestParseTrustedProxies(t *testing.T) {
 func TestTheLimitsLine(t *testing.T) {
 	loopback, _ := ParseTrustedProxies("127.0.0.0/8,::1/128")
 	pause := filepath.Join(t.TempDir(), "joins-paused")
-	b := newLimitBed(t, Config{JoinsPerMin: 30, JoinBurst: 60, IPJoinsPerHour: 5, IPPerMin: 600,
-		JoinPauseFile: pause, TrustedProxies: loopback})
-	want := "limits: joins 30/min burst 60 per swarm, 5/h per IP; messages 60/min per key, 600/min per IP; join pause " +
+	b := newLimitBed(t, Config{Limits: Limits{JoinsPerMin: 30, JoinBurst: 60, IPJoinsPerHour: 20,
+		IPPerMin: 600, JoinPauseFile: pause, TrustedProxies: loopback}})
+	want := "limits: joins 30/min burst 60 per swarm, 20/h per IP; messages 60/min per key, 600/min per IP; join pause " +
 		"file " + pause + " (absent); trusted proxies 127.0.0.0/8, ::1/128"
 	if got := b.h.Limits(); got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)

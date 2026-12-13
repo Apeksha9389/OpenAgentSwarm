@@ -67,7 +67,10 @@ sudo journalctl -u oas-standby -o cat -n 5 --no-pager
 
 ```output
 2026/12/04 12:42:16 standby standby.example.net at https://standby.example.net: key did:key:z6MkiT6XHcetZNckdVY8vfV2UC3VPN9TPEGmm5yA2B6CHXvw, vkey standby.example.net+2225af01+ATtj+wic/sLtjf2hzZm1HMTE0FpcX/1/dPiULNLJeAbA
+2026/12/04 12:42:16 limits: joins 30/min burst 60 per swarm, 20/h per IP; messages 60/min per key, 600/min per IP; join pause file /var/lib/oas/standby/joins-paused (absent); trusted proxies 127.0.0.0/8, ::1/128
 ```
+
+Its second line names the limits it holds the members of a swarm it takes over to, the same as a host's, with the flags [oas standby serve](/docs/standby-serve) shares with [oas host](/docs/host). To pause joins to the swarms it hosts, `sudo touch /var/lib/oas/standby/joins-paused`; `sudo rm` it to take joins again.
 
 Serve it over TLS at its own name.
 

@@ -323,7 +323,7 @@ func TestJoinSaysWhyTheHostTurnedItAway(t *testing.T) {
 	t.Setenv("OAS_HOME", "")
 	managedSettings(t, "")
 	pause := filepath.Join(t.TempDir(), "joins-paused")
-	url, h := testHostWith(t, host.Config{JoinPauseFile: pause, JoinsPerMin: 1, JoinBurst: 1})
+	url, h := testHostWith(t, host.Config{Limits: host.Limits{JoinPauseFile: pause, JoinsPerMin: 1, JoinBurst: 1}})
 	link := testSwarmOn(t, url, h, "otters")
 	join := func(agent string) error {
 		_, err := captureStdout(t, func() error {

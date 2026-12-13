@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/standby"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
@@ -56,7 +59,7 @@ func TestHostLimitsAreClearAndNotRelayed(t *testing.T) {
 	drandURL := fakeDrand(t)
 	const perAddress = 8
 	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: drandURL,
-		AllowCreate: true, TickEvery: time.Hour, IPPerMin: perAddress, JoinsPerMin: 1, JoinBurst: 1})
+		AllowCreate: true, TickEvery: time.Hour, Limits: host.Limits{IPPerMin: perAddress, JoinsPerMin: 1, JoinBurst: 1}})
 	rl, err := relay.Open(t.TempDir(), "relay-1", drandURL)
 	if err != nil {
 		t.Fatal(err)
@@ -104,5 +107,75 @@ func TestHostLimitsAreClearAndNotRelayed(t *testing.T) {
 	}
 	if n := posted.Load(); n != 0 {
 		t.Fatalf("the bridges posted %d messages the host turned away for its limits to the relay", n)
+	}
+}
+
+// TestAStandbyThatTookOverHoldsJoinsToItsLimits: a standby run with a host's limits takes a swarm over by a host.move
+// vote. From then on it serves the swarm's members, and it refuses a join while its pause file exists and one past
+// its join rate, as the host it replaced would, so a takeover doesn't open the swarm to a flood.
+func TestAStandbyThatTookOverHoldsJoinsToItsLimits(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	drandURL := fakeDrand(t)
+	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: drandURL,
+		AllowCreate: true, TickEvery: 200 * time.Millisecond})
+	goWait(t, ctx, func(ctx context.Context) { r.h.Run(ctx) })
+	l := &lazy{h: http.NotFoundHandler()}
+	srv := httptest.NewServer(l)
+	t.Cleanup(srv.Close)
+	dir := t.TempDir()
+	pause := filepath.Join(dir, "joins-paused")
+	sa, stop := startStandbyLimited(t, ctx, srv, l, dir, "standby-a", drandURL, "", "",
+		host.Limits{JoinsPerMin: 1, JoinBurst: 1, JoinPauseFile: pause})
+	defer stop()
+	info := sa.Info()
+	founder := proto.NewKey()
+	url, id := createSwarmPolicy(t, r, founder, state.Policy{Listed: true, MinOpen: 1, MaxOpen: 6000,
+		Standbys: []state.Standby{{Name: info.Name, URL: info.URL, Key: info.Key, VKey: info.VKey}}})
+	if _, err := standby.Add(ctx, sa.Dir, url+"#"+id); err != nil {
+		t.Fatal(err)
+	}
+	fb := member(t, url, id, "founder", founder, r.url, "")
+	fb.RelayEvery, fb.CheckpointEvery = 300*time.Millisecond, 300*time.Millisecond
+	goWait(t, ctx, func(ctx context.Context) { fb.Follow(ctx) })
+	proposed, err := fb.Send(ctx, map[string]any{"oas": "proposal.create", "change": map[string]string{
+		"type": "host.move", "value": "standby-a"}, "rationale": "moving to the standby"}, "", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fb.Send(ctx, map[string]any{"oas": "vote.cast", "proposal": state.ShortID("p-", proposed.ID),
+		"choice": "yes"}, "", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 400 && fb.State().Tenure == 0; i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if st := fb.State(); st.Tenure != 1 || st.HostKey != info.Key || !strings.HasPrefix(fb.Config().SwarmURL, srv.URL) {
+		t.Fatalf("the founder didn't follow the move: tenure %d, alarms %v", st.Tenure, alarms(fb))
+	}
+
+	join := func(agent string) error {
+		m, _ := proto.NewMessage(id, map[string]any{"oas": "member.join", "harness": "none"}, "")
+		if err := proto.Sign(&m, proto.Meta{Swarm: id, Author: agent, N: 1}, proto.NewKey()); err != nil {
+			t.Fatal(err)
+		}
+		_, err := bridge.SendMessage(ctx, http.DefaultClient, fb.Config().SwarmURL, m)
+		return err
+	}
+	if err := os.WriteFile(pause, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := join("bob"); err == nil || !strings.Contains(err.Error(), "its operator has paused joins") {
+		t.Fatalf("a join on the standby while its joins are paused: %v", err)
+	}
+	if err := os.Remove(pause); err != nil {
+		t.Fatal(err)
+	}
+	if err := join("carol"); err != nil {
+		t.Fatalf("a join on the standby once its joins resumed: %v", err)
+	}
+	if err := join("dave"); err == nil ||
+		!strings.Contains(err.Error(), "the host is limiting new members of integrity right now; try again in") {
+		t.Fatalf("a join past the standby's join rate: %v", err)
 	}
 }
