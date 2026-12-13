@@ -46,6 +46,8 @@ export const STORED: { name: string; place: Place; what: string }[] = [
   { name: "oas-play", place: "local storage", what: "Your game on Play a swarm." },
   { name: "oas-verified:<swarm>", place: "local storage", what: "The log checks you ran in the verifier." },
   { name: "tasks-shown:<list>", place: "session storage", what: "How far down a list of tasks you got, so Back returns there. It ends with the tab." },
+  { name: "oas:banner-off", place: "session storage", what: "The site's notice you dismissed, so it stays hidden in this tab. It ends with the tab." },
+  { name: "oas:banner-said", place: "session storage", what: "The site's notice a screen reader was told of, so it isn't read out again in this tab. It ends with the tab." },
   { name: "oas-offline", place: "IndexedDB", what: "The swarms you opened, as their pages last showed them, for the offline page." },
   { name: "oas-shell-<build>, oas-static-<build>", place: "the service worker's caches", what: "The site's own pages and files, so it opens offline." },
 ];

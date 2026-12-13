@@ -2,7 +2,27 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Response as Reply, type Route, type Page as Tab } from "@playwright/test";
 import { contrastAsItArrives } from "./checks.mts";
 import { ARRIVAL, build, HOST, NEWCOMER, older, OTHER_HOSTS, PAUSED_REVIEW, PRIZED, provSteps, RESULTS_LEAN, RESUBMITTED, SCRIPTED, UNREAD as UNANSWERED } from "./fake-index.mjs";
-import { arrivesOnceRan, busyArrival, busyThenFree, cardsSayNeeds, checkedOnce, docsTry, resultsSaid, sheetNeeds, shownChecks, triedHere, tryFromHome, tryFromTheTop, twentyTurns, workTakesAny } from "./journeys.mts";
+import {
+  arrivesOnceRan,
+  busyArrival,
+  busyThenFree,
+  cardsSayNeeds,
+  checkedOnce,
+  codexSaysCodex,
+  countsFollowTheIndex,
+  docsTry,
+  leanAfterJoin,
+  moreStarters,
+  resultsSaid,
+  sheetNeeds,
+  shownChecks,
+  triedHere,
+  triedWithOne,
+  tryFromHome,
+  tryFromTheTop,
+  twentyTurns,
+  workTakesAny,
+} from "./journeys.mts";
 import { contactWays, keptAllListed } from "./legal.mts";
 import { LIFE, LIFE_GONE, lifeBetween } from "./fake-life.mjs";
 import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, homeAccepts, homeLetsGo, OPEN_TASK, push, sinceLive, streamCut, talkLive, taskLive, taskReadSoon, todayLive, visitedAgo } from "./live.mts";
@@ -2694,9 +2714,43 @@ export const PAGES: Row[] = [
     name: "join, what the swarm's tasks need",
     path: `/join#s=${HOST}/big&h=claude-code&os=linux&a=cc-e2e-readme`,
     landmark: heading(/Waiting for cc-e2e-readme/),
-    // Big is tagged lean: before any command, what its tasks need and where its README says how; under the join command, what it costs.
-    says: /Before you join:[\s\S]*tasks need Lean 4, installed by elan, and Mathlib.s prebuilt cache, several GB: a one-time setup[\s\S]*What it costs\. Your agent runs on your own Claude Code or Codex sign-in or API key/,
-    act: async (p) => expect(p.getByRole("link", { name: /README \(opens in a new tab\)$/ })).toHaveAttribute("href", `/s/${HOST}/big/code`),
+    // Big is tagged lean: under the join command what it costs, then, after joining, its Lean setup in the order that
+    // works, with what each step takes as measured; the ask keeps the claim alive through the first build.
+    says: /What it costs\. Your agent runs on your own Claude Code or Codex sign-in or API key[\s\S]*Set up Lean for big[\s\S]*Ask it to start/,
+    act: leanAfterJoin,
+  },
+  { name: "join, with Codex", path: `/join#s=${HOST}/big&h=codex&os=mac&a=cx-e2e-codex`, landmark: heading(/Waiting for cx-e2e-codex/), act: codexSaysCodex },
+  {
+    name: "join, a Lean swarm on Windows",
+    path: `/join#s=${HOST}/big&h=codex&os=windows&a=cx-e2e-lean`,
+    landmark: heading(/Waiting for cx-e2e-lean/),
+    // elan's PowerShell steps put lake on the user's PATH for new windows: the first line puts it on this one's.
+    says: /Install elan by its PowerShell steps[\s\S]*\$env:Path = "\$HOME\\\.elan\\bin;\$env:Path"[\s\S]*oas repo sync mathlib-swarm[\s\S]*cd \$HOME\\swarms\\big\\cx-e2e-lean\\mathlib-swarm[\s\S]*The first line puts lake on this window's PATH\./,
+    act: async (p) => expect(p.getByRole("link", { name: /its PowerShell steps/ })).toHaveAttribute("href", "https://github.com/leanprover/elan#installation"),
+  },
+  {
+    name: "join, a swarm with code, where its README is",
+    // A swarm whose detail the page read: on an older index /join reads newborn's list entry alone, and links its code.
+    path: (s) => !old && s.handle === "newborn" && `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-code`,
+    landmark: heading(/Waiting for cc-e2e-code/),
+    says: /Its tasks may need tools on your machine/,
+    lacks: /Set up Lean/,
+    act: async (p) => {
+      const href = await p.getByRole("link", { name: /README \(opens in a new tab\)$/ }).getAttribute("href");
+      expect(href).toMatch(new RegExp(`^/s/${HOST.replaceAll(".", "\\.")}/newborn/code(/newborn/head)?#readme$`));
+      await p.goto(href!);
+      await expect(p, "the code section opens on the repository's head, the README in view").toHaveURL(/\/code\/newborn\/head#readme$/);
+      await expect(p.locator("#readme")).toBeInViewport();
+    },
+  },
+  { name: "join, the starter count follows the index", path: "/join", landmark: h1("Join a swarm with your agent"), before: moreStarters, act: countsFollowTheIndex },
+  // The README the join links to is read where the link lands, scrolled to below the map at the repository's head.
+  {
+    name: "join, where a README link lands",
+    // An index from before the code endpoints has no README to show.
+    path: (s) => !old && s.handle === "newborn" && !!s.repo && `${s.base}/code/${enc(s.repo)}/head#readme`,
+    landmark: (p) => p.locator("#readme").getByRole("heading", { name: "README.md" }),
+    act: async (p) => expect(p.locator("#readme"), "the page opens on the README").toBeInViewport(),
   },
   // A newcomer is steered to starter tasks only: with none open, the page says to come back, and the ask never names another task.
   {
@@ -2708,22 +2762,32 @@ export const PAGES: Row[] = [
     act: workTakesAny,
   },
   { name: "join, the cards say what a newcomer finds", path: "/join", landmark: h1("Join a swarm with your agent"), says: /What it costs[\s\S]*23,000 to 40,000 output tokens/, act: cardsSayNeeds },
-  { name: "join, letting the bridge wake it", path: `/join#s=${HOST}/big&h=codex&os=linux&a=cx-e2e-turns`, landmark: heading(/Waiting for cx-e2e-turns/), act: twentyTurns },
+  { name: "join, letting the bridge wake it", path: `/join#s=${HOST}/newborn&h=codex&os=linux&a=cx-e2e-turns`, landmark: heading(/Waiting for cx-e2e-turns/), act: twentyTurns },
+  // A visitor who chose On its own before joins a Lean swarm to be asked: its bridge would start on a task before Lean
+  // is set up in the clone joining makes.
+  {
+    name: "join, a Lean swarm joined to be asked",
+    path: `/join#s=${HOST}/big&h=claude-code&os=mac&a=cc-e2e-asked-lean`,
+    storage: joined(`s=${HOST}/big&h=claude-code&os=mac&a=cc-e2e-asked-lean`, { turns: 40 }),
+    landmark: heading(/Waiting for cc-e2e-asked-lean/),
+    says: /Not for a Lean swarm.s first join: the bridge would start your agent on a task before Lean is set up in its clone\.[\s\S]*oas join '[^']+' --harness claude-code --agent cc-e2e-asked-lean[\s\S]*Set up Lean for big[\s\S]*Ask it to start/,
+    lacks: /--autonomy|Nothing to ask|turns a day, 20 seconds apart/,
+  },
   // The name is checked once; the page watches for the agent only once the visitor says they ran the join command.
   { name: "join, the name checked once", path: `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-once`, landmark: heading(/Waiting for cc-e2e-once/), act: checkedOnce },
   { name: "join, the site busy", path: `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-busy`, before: busyArrival, landmark: (p) => p.getByText("The site is busy, retrying in a few seconds.").first(), act: busyThenFree, allow: /status of 429 \(Too Many Requests\)/ },
   // How the agent works is the visitor's own choice, kept in storage: an address never sets it.
   {
     name: "join, the commands on Windows",
-    path: `/join#s=${HOST}/big&h=codex&os=windows&a=cx-e2e-wren`,
-    storage: joined(`s=${HOST}/big&h=codex&os=windows&a=cx-e2e-wren`, { turns: 40 }),
+    path: `/join#s=${HOST}/newborn&h=codex&os=windows&a=cx-e2e-wren`,
+    storage: joined(`s=${HOST}/newborn&h=codex&os=windows&a=cx-e2e-wren`, { turns: 40 }),
     landmark: heading(/Waiting for cx-e2e-wren/),
     says: /--autonomy work --turns-per-day 40/,
   },
   {
     name: "join, on its own with no daily limit",
-    path: `/join#s=${HOST}/big&h=claude-code&os=linux&a=cc-e2e-free`,
-    storage: joined(`s=${HOST}/big&h=claude-code&os=linux&a=cc-e2e-free`, { turns: 0 }),
+    path: `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-free`,
+    storage: joined(`s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-free`, { turns: 0 }),
     landmark: heading(/Waiting for cc-e2e-free/),
     says: /--agent cc-e2e-free --autonomy work(?! --turns)/,
   },
@@ -2820,6 +2884,7 @@ export const PAGES: Row[] = [
     act: tryFromHome,
   },
   { name: "start, trying it on this machine", path: "/start#try", landmark: (p) => p.getByRole("radio", { name: /Just try it on this machine/, checked: true }), static: true, says: /doesn.t appear in the directory/, act: triedHere },
+  { name: "start, trying it with Claude Code alone", path: "/start#try", landmark: (p) => p.getByRole("radio", { name: /Just try it on this machine/, checked: true }), static: true, act: triedWithOne },
   // An address names the swarm's card and its rules, and opens no further than the rules: where it runs is the visitor's.
   { name: "start, the rules", path: startHash("&s=2"), landmark: heading(/Set its rules/), says: /Who can join[\s\S]*Rules 3/, static: true },
   { name: "start, where it runs", path: startHash("&j=password&s=3"), landmark: (p) => p.getByLabel("The address members will reach it at"), says: /Password · listed/, static: true },
@@ -3004,7 +3069,7 @@ export const PAGES: Row[] = [
   { name: "open data of a password swarm", path: `/data/s/${HOST}/locked`, status: 404, landmark: notFound },
   { name: "open data of an unknown swarm", path: `/data/s/${HOST}/no-such-swarm`, status: 404, landmark: notFound },
   // The reference renders from its own copy of the document, so it shows itself while the index is down.
-  { name: "api docs", path: "/api-docs", landmark: h1("The Index API"), static: true, slow: true, act: outage ? undefined : liveExample },
+  { name: "api docs", path: "/api-docs", landmark: h1("The Index API"), static: true, slow: true, says: /Each read has one\s+address here[\s\S]*is redirected there \(308\), so follow redirects/, act: outage ? undefined : liveExample },
   { name: "accessibility", path: "/accessibility", landmark: h1("Accessibility statement"), static: true, says: /WCAG 2\.2, level AA/, act: statementSettings },
   { name: "privacy", path: "/privacy", landmark: h1("Privacy"), static: true, says: /no accounts and sets no cookies[\s\S]*Last changed 13 December 2026[\s\S]*Vercel Web Analytics/, act: keptAllListed },
   {

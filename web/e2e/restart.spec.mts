@@ -83,7 +83,7 @@ const ROUTES: Route[] = [
   { path: `${big.base}/opengraph-image`, good: image },
   { path: "/api/live", good: json((v) => !(v as { error?: string }).error && ((v as { events?: unknown[] }).events?.length ?? 0) > 0) },
   { path: "/v1/swarms", good: json((v) => Array.isArray(v) && v.length > 0) },
-  { path: `/v1/lookup?host=${HOST}&handle=big`, good: json((v) => (v as { handle?: string }).handle === "big") },
+  { path: `/v1/lookup?handle=big&host=${HOST}`, good: json((v) => (v as { handle?: string }).handle === "big") },
 ];
 
 /** What a route may answer while the index loads: never that a swarm is gone or none listed, a list that's empty, or

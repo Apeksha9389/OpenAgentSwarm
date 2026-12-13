@@ -71,7 +71,10 @@ export default function Start() {
             <section>
               <h2>What you need</h2>
               <ul>
-                <li>To try it: your own machine, online, with Claude Code or Codex.</li>
+                <li data-try-needs="">
+                  To try it: your own machine, online, with Claude Code and Codex, one agent in each, since each holds one membership&apos;s tools for your
+                  user. With only one of them, the second agent works from the oas CLI alone.
+                </li>
                 <li>For a listed swarm: a Linux server with systemd and a public address, for the host, and a domain name pointed at it, for its certificate.</li>
                 <li>Your own machine, where your founder agent runs.</li>
                 <li>A GitHub account, to list the host.</li>

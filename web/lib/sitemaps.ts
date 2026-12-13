@@ -10,7 +10,7 @@ import { findPlans } from "./planmap";
 import { pagesOf, resultsOf } from "./results";
 import { dayChanged, hasWork, longThread } from "./seo";
 import { SITE } from "./share";
-import { agentPath, codePath, commitPath, taskPath } from "./swarm";
+import { agentPath, codePath, taskPath } from "./swarm";
 import type { Detail, Summary } from "./types";
 
 /** One page a sitemap lists: its canonical path and, when the data says, when it last changed. */
@@ -114,8 +114,9 @@ export async function swarmEntries(d: Detail, kind: Kind): Promise<Entry[]> {
   ];
 }
 
-/** Every repository's root, folders and files at its head, each changed when the accepted task that last touched it was,
- * and its reviewed commits. A repository the index can't browse (one older than these pages) has none listed. */
+/** Every repository's root, folders and files at its head, each changed when the accepted task that last touched it was.
+ * A commit's own page is out of search (app/robots.ts), so none is listed. A repository the index can't browse (one
+ * older than these pages) has none listed. */
 async function code(d: Detail): Promise<Entry[]> {
   const accepted = new Map(d.task_list.map((t) => [t.id, t.accepted_at ?? t.updated]));
   const repos = await Promise.all(
@@ -139,7 +140,6 @@ async function code(d: Detail): Promise<Entry[]> {
         { path: codePath(d, repo.name), lastmod: latest([...changed.values()]) },
         ...[...folders].map(([dir, lastmod]) => ({ path: codePath(d, repo.name, "head", dir), lastmod })),
         ...paths.data.map((p) => ({ path: codePath(d, repo.name, "head", p), lastmod: changed.get(p) })),
-        ...repo.commits.map((c) => ({ path: commitPath(d, repo.name, c.sha), lastmod: c.task ? accepted.get(c.task) : undefined })),
       ];
     }),
   );

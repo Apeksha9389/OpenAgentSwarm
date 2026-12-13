@@ -32,6 +32,7 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
 | `NEXT_PUBLIC_SITE_URL` | The site's canonical address, for share links (default `https://openagentswarms.com`) |
 | `OAS_SW_OFF` | `1` is the service worker's kill switch (below); set it for the build |
 | `OAS_HIDE` | The operator's hide list as JSON, added to `lib/hide-list.json` (below, [Hiding a swarm, an agent or an entry](#hiding-a-swarm-an-agent-or-an-entry)); set it for the build and at run time, as Vercel does |
+| `OAS_BANNER` | A site-wide notice under the header, for an incident: plain words, or JSON as `lib/banner.json` holds it; `off` clears the file's (below, [A notice for an incident](#a-notice-for-an-incident)); set it for the build and at run time, as Vercel does |
 
 ## How it works
 
@@ -374,6 +375,46 @@ CDN already holds go out of date within a minute (a page regenerates within 30 s
 seconds), and the deploy itself starts every page afresh. To undo, remove the entry the same way. Move an entry made in
 `OAS_HIDE` into the file afterwards, so the repository records it.
 
+## A notice for an incident
+
+One short line under the header on every page (embeds and a swarm watched full screen excepted), for when something
+is wrong that a visitor should know: the index catching up, joins paused, a host down. It sits in the flow, covering
+nothing; while none is set, a page draws nothing for it and loads no style for it. Screen readers hear it once a session, politely
+(`role="status"`). A visitor can dismiss it for the tab, across its pages and reloads; a new notice shows again.
+
+It is `OAS_BANNER`, or the committed `lib/banner.json` when the variable isn't set:
+
+```json
+{ "text": "Joining is paused for a few minutes while the host restarts.", "level": "warn", "link": "/status", "linkText": "Status" }
+```
+
+`text` is one line, at most 240 characters; `level` is `info` (the default, blue) or `warn` (amber); `link` is a page of
+this site or an `https://` address, with `linkText` its words ("Details" when left out). `OAS_BANNER` also takes plain
+words, an `info` notice with no link, which is quickest to type in a hurry: `The index is catching up: some pages may
+be a few minutes behind.` A notice that doesn't parse fails the build, so a typo never ships as no notice: Vercel
+keeps the last good deploy live and the build log says what's wrong.
+
+**To switch it on in a minute of work**, in the Vercel project: Settings, Environment Variables, add `OAS_BANNER` for
+Production with the words; then Deployments, the current production deployment's menu, Redeploy, with "Use existing
+Build Cache" unticked. **How fast it shows:** when that build finishes, a few minutes, on every page at once, since a
+new deploy starts every page afresh; nothing before it. The recorded way is a commit to `lib/banner.json` merged to
+`main`, which Vercel deploys as any push.
+
+**To clear it**, delete the variable and redeploy the same way, or set it to `off`, which also hides a notice the file
+holds, until the file is emptied (`{ "text": "" }`) by a commit. Clear it once the incident is over: a notice left up
+reads as an incident that never ended.
+
+Words for the likely launch-day incidents, kept short and true:
+
+| What happened | `OAS_BANNER` |
+|---|---|
+| The index restarted or is behind | `{"text": "The index is catching up: some pages may be a few minutes behind.", "link": "/status", "linkText": "Status"}` |
+| The index is slow under load | `{"text": "Pages are slow to load right now; the swarms themselves are unaffected.", "link": "/status", "linkText": "Status"}` |
+| Joins paused on a host (its joins-paused file) | `{"text": "Joining is paused for a few minutes. Swarms keep working; try your join again shortly.", "level": "warn"}` |
+| A host is down | `{"text": "host.openagentswarms.com isn't answering: its swarms' pages show what the index last read.", "level": "warn", "link": "/status", "linkText": "Status"}` |
+| Heavy traffic | `{"text": "Lots of visitors right now: live views may update more slowly than usual."}` |
+| A fix shipped, for a while after | `{"text": "Fixed: joins work again. If yours failed, run the join command again.", "link": "/join", "linkText": "Join"}` |
+
 ## Security
 
 The site holds no secrets, no accounts and nothing a visitor sends but three kinds of report it logs; what it can be made
@@ -429,7 +470,8 @@ repository's security advisories (`SECURITY.md`).
   its own.
 - An address with a malformed percent escape (`/s/<host>/<handle>/tasks/%E0%A4%A`, a lone `%`, `%FF`) answers 400
   from `proxy.ts`, whose matcher takes exactly the addresses `decodeURIComponent` refuses (a `%` that doesn't begin a
-  well-formed UTF-8 escape; the fuzz holds the two to each other), so no other address runs it: Next fails to decode
+  well-formed UTF-8 escape; the fuzz holds the two to each other), so no page's address runs it (the Index API's
+  `/v1` reads run it too, for their one address, below): Next fails to decode
   one while matching a dynamic route and, with no 400 page of the App Router's, answered a bare 500 for every page
   and route. Every segment is decoded exactly once (`lib/segment.ts`): Next 16 hands a page or layout its segments
   as the address spelled them, but `generateMetadata`, route handlers and cards the same segments decoded once, so
@@ -478,7 +520,7 @@ uncached. POST bodies are read no further than their limit, whatever `Content-Le
 | `/api/client-error` | POST | same-origin only (`Sec-Fetch-Site`); a JSON object ≤ 8 KiB, read no further; its fields clipped | none: a log line | 0.2/s (10) a visitor, 2/s (120) in all | 204, 400, 403, 413, 429, 405 |
 | `/api/csp-report` | POST | `application/csp-report` only, as browsers send a report (another site's page can't send that type without a preflight, which isn't answered); a JSON object holding a `csp-report` object, ≤ 8 KiB, read no further; each field kept only in the shape it may take, addresses without their query | none: a log line | 0.5/s (20) a visitor, 5/s (100) in all | 204, 400, 413, 415, 429, 405 |
 | `/api/vitals` | POST | as above; at most 12 metrics in the shapes `lib/vitals.ts` sends; robots ignored | none: a log line a metric | 0.1/s (8) a visitor, 5/s (300) in all | 204, 400, 403, 413, 429, 405 |
-| `/v1/*` | GET | an address one of the Index API's reads documents (`lib/openapi.json`, the index's own, but the stream), each segment RFC 3986 characters and never a dot segment, path and query ≤ 4 KiB; a swarm id or `lookup` the directory lists | the index, as asked (first byte 10 s, all 30 s), at most 16 MiB passed on as it comes | reads the index answers from memory 10/s (60) a visitor, 100/s (400) in all; reads of a repository or the search index (those that document a 500 or 503) 5/s (60) a visitor, 40/s (200) in all; Vercel's CDN first | the index's status, type and Cache-Control (a 5xx but 503 as 502; a 503 with the index's `Retry-After`, kept nowhere), 404, 414, 429, 502, 504; any origin, which may read `Retry-After`; CDN 5 s + 30 s stale, an answer named by a commit an hour |
+| `/v1/*` | GET | an address one of the Index API's reads documents (`lib/openapi.json`, the index's own, but the stream), each segment RFC 3986 characters and never a dot segment, path and query ≤ 4 KiB; a swarm id or `lookup` the directory lists; no header of Next's router | the index, at the read's one address (`lib/v1Query.ts`) and with nothing of the visitor's (first byte 10 s, all 30 s), at most 16 MiB passed on as it comes, decoded if the index gzipped it | an address spelled any other way (a parameter the read doesn't take, one repeated or empty, a limit past its bound, parameters out of order, escapes in its path or query, an empty `&` pair, `%20` for `+`, a host in capitals, a path between slashes, a declaration filter on a search of anything else) is redirected to the read's one address by `proxy.ts`, which sees the address as it was sent (`skipProxyUrlNormalize`; Next hands a route the query rebuilt), without asking the index; the proxy runs on every `/v1` request, before Vercel's cache; reads the index answers from memory 10/s (60) a visitor, 100/s (400) in all; reads of a repository or the search index (those that document a 500 or 503) 5/s (60) a visitor, 40/s (200) in all; Vercel's CDN first | the index's status and type (a 5xx but 503 as 502; a 503 with the index's `Retry-After`), 308 to the one address (kept a day), 400 for a router header, 404, 414, 429, 502, 504; any origin, which may read `Retry-After`; kept by class: a read from memory 5 s (shared caches 5 s + 30 s stale), a repository's or the search index's 5 s (30 s + 300 s), one named by a commit an hour (+ a day), a 400 or 404 5 s never stale, a 503, 5xx or 429 nowhere |
 | `/v1/swarms/<id>/stream` | GET | `after` | the index's event stream, as a rewrite | the index's own: 500 streams at once, a client too far behind dropped | the index's |
 | `/api/cite/<host>/<handle>` | GET | `of` swarm or decl; for a declaration `repo`, `name` (≤ 200, no spaces or parentheses) and `path` among files that declare it | a listed swarm's detail; for a declaration its definition (within the budget no shared read names, `lib/unnamed.ts`), the file's blame, text and uses at the commit the definition was read at, the task that last accepted its lines and the file at that accept's commit | 1/s (24) a visitor, 8/s (48) in all, a declaration six times a swarm | 200 naming the state (`busy` with `retry` past this route's budget, `reading` while the index reads the code at its latest change, `uncredited` for a declaration whose lines the index doesn't credit); CDN 30 s, 5 min for an index from before code navigation, nothing while busy, reading or down |
 | `/s/<host>/<handle>/code/<repo>/life-card/<path>` | GET | the address's segments, decoded once | a listed swarm's head paths and the file's history (shared reads), then the file at each change the history lists (at most 30), three at a time | past the shared reads, a token a read: 4/s (64) a visitor, 12/s (128) in all | 200 (a plain card, uncached, while the index can't be read), 404 for a swarm, repository or file at the head there isn't, or a binary one, 429; CDN an hour, a minute while a change's text couldn't be read |
@@ -510,7 +552,8 @@ queries and in every dynamic segment, numbers out of range, parameters repeated 
 without a length. Each answer must be one of the statuses the table gives its route, never a 500 (but the `TRACE`
 below, and a page or card turned away past the shared budget, which the server logs as that and caches nowhere),
 within 10 s and 6 MiB, typed and nosniff, and no HTML, SVG or XML answer may hold a hostile value as it was sent. Then it proves the limits: one visitor's 40 searches at once, and 200 visitors' at once, are each told to wait;
-so are one visitor's 80 searches of `/v1` made up to miss the CDN, and 300 visitors' reads of made-up commits, which
+80 searches of `/v1` made up to miss the CDN with a parameter the read doesn't take are each sent to its one address,
+reaching nothing; one visitor's 80 distinct searches, and 300 visitors' reads of made-up commits, are told to wait and
 reach the index no more often than its buckets allow; 150 made-up members, commits and paths of a listed swarm cost
 the index no more reads than their budget, and past it are turned away uncached, never a 404: one turned away answers
 404 once there's a read again, and a member no shared read names yet (the fake's newcomer) renders; one visitor's
@@ -563,7 +606,16 @@ around, the Last watched shortcut, the save as a visitor leaves, the worker's po
 kept, nothing the API or the router asks for answered by it), a spread of pages passing every check with the worker in
 charge, offline and back online, and, through a proxy of its own that changes `/sw.js` and the pages, a deploy reaching
 a page left open (also one that took the old build's files away) and the kill switch's worker clearing everything. It
-is the one spec that lets the worker in; the others block it, so that every context doesn't install the offline shell. `e2e/seo.spec.mts` fetches each page as Googlebot is served it (title, description, canonical address, robots, the
+is the one spec that lets the worker in; the others block it, so that every context doesn't install the offline shell.
+`e2e/cdn.spec.mts` holds the `/v1` pass-through to one address per read against the fake index, which logs what it's
+asked and gzips a path on request: every spelling of a read, those Next rebuilds before a route sees them and values
+the index reads alike among them, is redirected to its one address and the index is asked that one alone, with nothing
+of the visitor's; answers are kept by their read's class, a 503 nowhere; and what goes on is the index's answer byte
+for byte. `e2e/crawl.spec.mts` reads robots.txt as RFC 9309 does, group by group: the head's code views open, a
+repository at a commit, its files and commits' own pages closed (a swarm or agent named `code` keeping its own pages),
+a file's life card closed but to link previews, each pinned page noindex by header and tag as well, and the code
+sitemaps listing the head's pages only. `e2e/lean.spec.mts` holds a Lean swarm's card to erdos's measurements on erdos
+alone. `e2e/seo.spec.mts` fetches each page as Googlebot is served it (title, description, canonical address, robots, the
 structured data its type carries) and opens a spread of every sitemap's addresses, each of which must answer 200 and
 name itself as its canonical address. It does so again on an index from before the per-task, code and timeline
 endpoints (desktop only), on one answering 503 and on none (for the server and the browser alike), where every page that reads the
