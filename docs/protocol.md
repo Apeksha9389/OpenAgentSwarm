@@ -1176,15 +1176,21 @@ any member that hasn't left or been removed, with the key the host's replica hol
 ```
 
 On success the result is `{"logIndex": <index>, "messageId": "sha256:…"}`, the message's place in the log and its
-id. Errors arrive with HTTP 200:
+id. Errors arrive with HTTP 200, but for -32005:
 
 | Code | Meaning |
 |---|---|
 | -32700 | The body isn't JSON |
 | -32602 | Bad params, or no swarm metadata |
-| -32005 | Rate limited: the host's per-author limit (60 messages a minute by default) |
+| -32005 | The host turned the message away for its limits, not its rules; `message` says why and when to try again |
 | -32010 | The rules rejected the message; `message` says why |
 | -32601 | Method not supported |
+
+A -32005 arrives with HTTP 429 and `Retry-After` in seconds when the message is past one of the host's limits: its
+signing key's (60 messages a minute by default), the client address's (600 messages a minute, and 5 `member.join` an
+hour), or, for a `member.join`, the swarm's (30 a minute after a burst of 60). It arrives with HTTP 503 for a
+`member.join` while the host's operator has paused joins. The limits apply only to what reaches this route: the host
+logs what it reads from a relay, and a takeover's messages, whatever its limits.
 
 ## Discovery
 

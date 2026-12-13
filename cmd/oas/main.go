@@ -250,9 +250,36 @@ func runHost(args []string) error {
 	drandURL := fs.String("drand-url", "", "drand quicknet HTTP endpoint (default: api.drand.sh)")
 	rate := fs.Int("rate", 60, "messages per author per minute")
 	maxFile := fs.Int64("max-file", 25<<20, "largest file a member may upload, in bytes")
+	joinRate := fs.Int("join-rate", 30, "new members one swarm takes a minute, once a burst of --join-burst is spent "+
+		"(0: no limit)")
+	joinBurst := fs.Int("join-burst", 60, "new members one swarm takes at once before --join-rate applies (0: as "+
+		"many as --join-rate)")
+	ipJoinRate := fs.Int("ip-join-rate", 5, "new members one client address may add an hour, across every swarm here "+
+		"(0: no limit)")
+	ipRate := fs.Int("ip-rate", 600, "messages one client address may send a minute, whatever key signs them "+
+		"(0: no limit)")
+	pauseFile := fs.String("join-pause-file", "", "a file whose presence pauses joins: touch it to refuse new members, "+
+		"remove it to take them again (default: <dir>/joins-paused)")
+	proxies := fs.String("trusted-proxy", "127.0.0.0/8,::1/128", "proxies whose X-Forwarded-For names the client "+
+		"address, comma-separated CIDRs or addresses ('' trusts none)")
 	fs.Parse(args)
 	if *url == "" {
 		return errors.New("--url is required")
+	}
+	if *joinRate < 0 || *joinBurst < 0 || *ipJoinRate < 0 || *ipRate < 0 {
+		return errors.New("a host's limits can't be negative; 0 turns one off")
+	}
+	trusted, err := host.ParseTrustedProxies(*proxies)
+	if err != nil {
+		return fmt.Errorf("--trusted-proxy: %w", err)
+	}
+	if *pauseFile == "" {
+		*pauseFile = filepath.Join(*dir, "joins-paused")
+	}
+	if !filepath.IsAbs(*pauseFile) {
+		if *pauseFile, err = filepath.Abs(*pauseFile); err != nil {
+			return err
+		}
 	}
 	if *name == "" {
 		*name = strings.TrimPrefix(strings.TrimPrefix(*url, "https://"), "http://")
@@ -264,7 +291,8 @@ func runHost(args []string) error {
 	}
 	h, err := host.New(host.Config{Dir: *dir, Name: *name, URL: strings.TrimSuffix(*url, "/"), Key: key, TickEvery: *tick,
 		DrandURL: *drandURL, AllowCreate: *allow, WitnessURL: *wURL, WitnessVKey: *wKey, RatePerMin: *rate,
-		MaxFile: *maxFile})
+		MaxFile: *maxFile, JoinsPerMin: *joinRate, JoinBurst: *joinBurst, IPJoinsPerHour: *ipJoinRate,
+		IPPerMin: *ipRate, JoinPauseFile: *pauseFile, TrustedProxies: trusted})
 	if err != nil {
 		return err
 	}
@@ -274,6 +302,7 @@ func runHost(args []string) error {
 	srv := &http.Server{Addr: *listen, Handler: h.Handler()}
 	go func() { <-ctx.Done(); srv.Close() }()
 	log.Printf("host %s at %s (key %s)", *name, *url, h.HostKey())
+	log.Print(h.Limits())
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

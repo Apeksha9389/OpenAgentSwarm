@@ -16,6 +16,7 @@ import (
 	"iter"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -69,6 +70,17 @@ type Config struct {
 	// Rules, if set, is the newest rules version this host applies instead of state.RulesVersion, so a test can run
 	// a host of another release beside this build's bridges.
 	Rules int
+	// The limits on what members send over HTTP (throttle.go), each off at 0. JoinsPerMin, after a burst of JoinBurst,
+	// bounds one swarm's member.join messages; IPJoinsPerHour bounds those from one client address across the host's
+	// swarms, and IPPerMin every message from one, whatever key signed it.
+	JoinsPerMin    int
+	JoinBurst      int
+	IPJoinsPerHour int
+	IPPerMin       int
+	// JoinPauseFile, if set, is a file whose presence has the host refuse every member.join sent over HTTP.
+	JoinPauseFile string
+	// TrustedProxies are the peers whose X-Forwarded-For the host reads a request's client address from.
+	TrustedProxies []netip.Prefix
 }
 
 // Host serves swarms.
@@ -82,6 +94,8 @@ type Host struct {
 	// retiring holds, by handle, a swarm this host handed on and still serves read-only (Retire): its log, entries,
 	// witnessed checkpoint and card as they stood when it handed the swarm on, until ForgetRetired drops it.
 	retiring map[string]*Swarm
+	limits   *throttle
+	paused   atomic.Bool // the join pause file existed when last looked for
 }
 
 // Swarm is one swarm's log and replica on the host. The log holds each entry's hash; its message is in
@@ -153,13 +167,20 @@ func New(cfg Config) (*Host, error) {
 	if cfg.RatePerMin == 0 {
 		cfg.RatePerMin = 60
 	}
+	if cfg.JoinBurst < 1 {
+		cfg.JoinBurst = cfg.JoinsPerMin
+	}
 	signer, err := tlog.NewSigner(cfg.Name, cfg.Key)
 	if err != nil {
 		return nil, err
 	}
 	h := &Host{cfg: cfg, signer: signer, drand: drand.New(cfg.DrandURL), swarms: map[string]*Swarm{},
-		retiring: map[string]*Swarm{},
-		poke:     make(chan struct{}, 1)}
+		retiring: map[string]*Swarm{}, limits: &throttle{now: time.Now, buckets: map[string]*bucket{}},
+		poke: make(chan struct{}, 1)}
+	if cfg.JoinPauseFile != "" {
+		_, err := os.Stat(cfg.JoinPauseFile)
+		h.paused.Store(err == nil)
+	}
 	entries, _ := os.ReadDir(filepath.Join(cfg.Dir, "swarms"))
 	for _, e := range entries {
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
@@ -1574,8 +1595,9 @@ func (h *Host) a2a(w http.ResponseWriter, r *http.Request, s *Swarm) {
 			fail(-32602, err.Error())
 			return
 		}
-		if !s.allow(meta.Key) {
-			fail(-32005, "rate limited")
+		a, _ := p.Message.Action()
+		if rf := h.admit(s, meta.Key, r, a.Kind == "member.join"); rf != nil {
+			rf.write(w, req.ID)
 			return
 		}
 		if (faultRefuse != nil && faultRefuse(s, meta.Author)) || (faultStall != nil && faultStall(s)) {
@@ -1592,24 +1614,6 @@ func (h *Host) a2a(w http.ResponseWriter, r *http.Request, s *Swarm) {
 	default:
 		fail(-32601, "method not supported: "+req.Method)
 	}
-}
-
-func (s *Swarm) allow(author string) bool {
-	s.rateMu.Lock()
-	defer s.rateMu.Unlock()
-	now := time.Now()
-	var keep []time.Time
-	for _, t := range s.rate[author] {
-		if now.Sub(t) < proto.Paced(time.Minute) {
-			keep = append(keep, t)
-		}
-	}
-	if len(keep) >= s.h.cfg.RatePerMin {
-		s.rate[author] = keep
-		return false
-	}
-	s.rate[author] = append(keep, now)
-	return true
 }
 
 // witnessClient bounds a call to a witness, so one that hangs doesn't hold up checkpoints.

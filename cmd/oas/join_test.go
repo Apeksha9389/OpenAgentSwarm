@@ -30,6 +30,12 @@ import (
 func testSwarm(t *testing.T, name string) string {
 	t.Helper()
 	url, h := testHost(t)
+	return testSwarmOn(t, url, h, name)
+}
+
+// testSwarmOn creates the swarm testSwarm does on the test host at url.
+func testSwarmOn(t *testing.T, url string, h *host.Host, name string) string {
+	t.Helper()
 	_, founder, _ := ed25519.GenerateKey(nil)
 	g := state.Genesis{Kind: "swarm.genesis", Name: name, Goal: "Collect sourced facts about otters",
 		Join: state.Join{Mode: "open"}, HostKey: h.HostKey(), Policy: state.Policy{Listed: true, Beacon: &state.Beacon{
@@ -60,6 +66,12 @@ var testBeacon = beacon.NewSigner([]byte("oas cmd tests"))
 // testHost runs a host in this process and returns its URL.
 func testHost(t *testing.T) (string, *host.Host) {
 	t.Helper()
+	return testHostWith(t, host.Config{})
+}
+
+// testHostWith is testHost with cfg's limits.
+func testHostWith(t *testing.T, cfg host.Config) (string, *host.Host) {
+	t.Helper()
 	start := time.Now()
 	drand := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		round := 1000 + uint64(time.Since(start)/(100*time.Millisecond))
@@ -71,8 +83,9 @@ func testHost(t *testing.T) (string, *host.Host) {
 	t.Cleanup(srv.Close)
 	_, hostKey, _ := ed25519.GenerateKey(nil)
 	var err error
-	if h, err = host.New(host.Config{Dir: t.TempDir(), Name: "test-host", URL: srv.URL, Key: hostKey,
-		DrandURL: drand.URL, AllowCreate: true, DisableTicks: true}); err != nil {
+	cfg.Dir, cfg.Name, cfg.URL, cfg.Key = t.TempDir(), "test-host", srv.URL, hostKey
+	cfg.DrandURL, cfg.AllowCreate, cfg.DisableTicks = drand.URL, true, true
+	if h, err = host.New(cfg); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { waitFirstTicks(srv.URL, h.Dir()) })
@@ -299,5 +312,45 @@ func TestManagedJoinHostsRefuseOtherHosts(t *testing.T) {
 	}
 	if asked.Load() != 0 {
 		t.Fatal("join contacted a host the managed settings don't allow")
+	}
+}
+
+// TestJoinSaysWhyTheHostTurnedItAway: a join the host turns away for now, its joins paused or the swarm's join limit
+// spent, says why in words a person reads, and leaves no membership behind, so the same join run again starts afresh.
+func TestJoinSaysWhyTheHostTurnedItAway(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("OAS_HOME", "")
+	managedSettings(t, "")
+	pause := filepath.Join(t.TempDir(), "joins-paused")
+	url, h := testHostWith(t, host.Config{JoinPauseFile: pause, JoinsPerMin: 1, JoinBurst: 1})
+	link := testSwarmOn(t, url, h, "otters")
+	join := func(agent string) error {
+		_, err := captureStdout(t, func() error {
+			return runJoin([]string{link, "--yes", "--no-start", "--harness", "none", "--agent", agent,
+				"--workspace", filepath.Join(home, "ws-"+agent)})
+		})
+		return err
+	}
+	if err := os.WriteFile(pause, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := join("amber")
+	if err == nil || !strings.Contains(err.Error(), "this host isn't taking new members right now: its operator has "+
+		"paused joins") {
+		t.Fatalf("a join while joins are paused: %v", err)
+	}
+	if _, err := os.Stat(membershipDir("otters", "amber")); err == nil {
+		t.Fatal("a refused join left its membership folder")
+	}
+	if err := os.Remove(pause); err != nil {
+		t.Fatal(err)
+	}
+	if err := join("amber"); err != nil {
+		t.Fatalf("the same join once joins resumed: %v", err)
+	}
+	if err := join("coral"); err == nil || !strings.Contains(err.Error(), "the host is limiting new members of otters "+
+		"right now; try again in 60 s") {
+		t.Fatalf("a join past the swarm's join limit: %v", err)
 	}
 }
