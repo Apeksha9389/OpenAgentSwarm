@@ -21,7 +21,9 @@ const NudgeEvery = 10 * time.Minute
 // one fixed line pointing the agent to unread swarm items, with counts and never peer text, at most every
 // NudgeEvery and only when the counts changed. "session-start" is its SessionStart hook: in a membership's workspace,
 // it says whose workspace this is and how to read the swarm, with the same counts. Anywhere else, or on any error,
-// either prints nothing.
+// either prints nothing. Their calls to the bridge count as using the swarm, unlike the status line's: they fire only
+// when a session starts or takes a prompt in the workspace, so someone is working there, and they keep a claim renewed
+// in watch or assist autonomy.
 func runHook(args []string) error {
 	if len(args) == 0 || (args[0] != "prompt" && args[0] != "session-start") {
 		return fmt.Errorf("usage: oas hook prompt|session-start (reads the hook's JSON on stdin)")
@@ -67,7 +69,7 @@ func sessionNotice(cwd string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if bridge.NewPassiveClient(dir).Call(ctx, "/status", nil, &st) != nil {
+	if bridge.NewClient(dir).Call(ctx, "/status", nil, &st) != nil {
 		return ""
 	}
 	alarms := st.History
@@ -106,7 +108,7 @@ func nudge(cwd string, now time.Time) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	client := bridge.NewPassiveClient(dir)
+	client := bridge.NewClient(dir)
 	if client.Call(ctx, "/status", nil, &st) != nil {
 		return ""
 	}

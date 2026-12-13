@@ -305,7 +305,8 @@ type Bridge struct {
 	autoSubmits       map[string][]uint64      // the rounds of the bridge's own resubmissions, by task, from the log
 	fetched           map[string]int64         // the submission entry this member last fetched for review, by task
 	// lastUse is when the agent or its person last called the socket API, in Unix nanoseconds, not counting calls that
-	// only look (PassiveHeader): where no worker takes the turns, a claim is renewed only while the swarm is used.
+	// only look (PassiveHeader): where no worker takes the turns, a claim is renewed only while the swarm was used
+	// within ClaimIdle.
 	lastUse atomic.Int64
 
 	// RelayAfter is how long to wait for the host to log an acknowledged message before relaying it (default 60 s),

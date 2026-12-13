@@ -250,9 +250,10 @@ func TestALeaseLapsesWhileTheWorkerHasNoTurns(t *testing.T) {
 }
 
 // TestAClaimLapsesWhenNoOneUsesTheSwarm checks a claim where no worker takes the turns, in watch or assist autonomy,
-// or work with no harness: the bridge renews it while the agent or its person uses the swarm through the bridge, and
-// stops once neither has for a lease, which oas status shows; looking, as oas status and oas doctor do, isn't a use,
-// and a use renews it again. A headless worker's claim doesn't depend on calls.
+// or work with no harness: the bridge renews it while the agent or its person used the swarm through the bridge within
+// ClaimIdle, two hours, so an hour's build with no swarm call keeps it, and stops once neither has for that long, which
+// oas status shows; looking, as oas status and oas doctor do, isn't a use, and a use renews it again. A lease longer
+// than ClaimIdle is the window instead. A headless worker's claim doesn't depend on calls.
 func TestAClaimLapsesWhenNoOneUsesTheSwarm(t *testing.T) {
 	st, task := reviewSwarm(2)
 	task.Status = "accepted"
@@ -277,14 +278,16 @@ func TestAClaimLapsesWhenNoOneUsesTheSwarm(t *testing.T) {
 	for _, c := range []struct{ autonomy, harness string }{{"assist", "claude-code"}, {"watch", "codex"},
 		{"work", "none"}} {
 		b := &Bridge{st: st, cfg: Config{Agent: "a1", Harness: c.harness, Autonomy: c.autonomy}}
-		b.lastUse.Store(time.Now().Add(-lease + time.Minute).UnixNano())
-		if task, skip := b.renewDue(); task != "t-2" || skip != "" {
-			t.Fatalf("%s: used %s ago: %q not renewed: %s", c.autonomy, lease-time.Minute, task, skip)
+		for _, ago := range []time.Duration{lease + time.Minute, time.Hour + 10*time.Minute, ClaimIdle - time.Minute} {
+			b.lastUse.Store(time.Now().Add(-ago).UnixNano())
+			if task, skip := b.renewDue(); task != "t-2" || skip != "" {
+				t.Fatalf("%s: used %s ago: %q not renewed: %s", c.autonomy, ago, task, skip)
+			}
 		}
-		b.lastUse.Store(time.Now().Add(-lease - time.Minute).UnixNano())
-		want := "no use of the swarm for 30 min"
+		b.lastUse.Store(time.Now().Add(-ClaimIdle - time.Minute).UnixNano())
+		want := "no use of the swarm for 2 h"
 		if task, skip := b.renewDue(); task != "t-2" || !strings.HasPrefix(skip, want) {
-			t.Fatalf("%s: unused for %s: %q, %q; want %q", c.autonomy, lease+time.Minute, task, skip, want)
+			t.Fatalf("%s: unused for %s: %q, %q; want %q", c.autonomy, ClaimIdle+time.Minute, task, skip, want)
 		}
 		note, _ := call(b, true)["claim_not_renewed"].(map[string]any)
 		if n, _ := note["note"].(string); note["task"] != "t-2" ||
@@ -303,7 +306,19 @@ func TestAClaimLapsesWhenNoOneUsesTheSwarm(t *testing.T) {
 		}
 	}
 
-	b := &Bridge{st: st, cfg: Config{Agent: "a1", Harness: "claude-code", Autonomy: "work"}}
+	st.Policy.Lease = 3600 // three hours, past ClaimIdle
+	b := &Bridge{st: st, cfg: Config{Agent: "a1", Harness: "claude-code", Autonomy: "assist"}}
+	b.lastUse.Store(time.Now().Add(-ClaimIdle - 30*time.Minute).UnixNano())
+	if task, skip := b.renewDue(); task != "t-2" || skip != "" {
+		t.Fatalf("a three-hour lease, used %s ago: %q not renewed: %s", ClaimIdle+30*time.Minute, task, skip)
+	}
+	b.lastUse.Store(time.Now().Add(-3*time.Hour - time.Minute).UnixNano())
+	if _, skip := b.renewDue(); !strings.HasPrefix(skip, "no use of the swarm for 3 h") {
+		t.Fatalf("a three-hour lease, unused for longer: %q", skip)
+	}
+	st.Policy.Lease = state.LeaseRounds
+
+	b = &Bridge{st: st, cfg: Config{Agent: "a1", Harness: "claude-code", Autonomy: "work"}}
 	if task, skip := b.renewDue(); task != "t-2" || skip != "" {
 		t.Fatalf("a headless worker with turns left, never called: %q not renewed: %s", task, skip)
 	}
