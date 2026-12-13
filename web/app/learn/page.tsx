@@ -4,7 +4,6 @@ import { LearnMap } from "@/components/learn/LearnMap";
 import { SourceLine } from "@/components/learn/Shell";
 import s from "@/components/learn/Learn.module.css";
 import { clip, plural, REPO } from "@/lib/format";
-import { onFlagship } from "@/lib/claims";
 import { abs, crumbs, JsonLd } from "@/lib/jsonld";
 import { overview } from "@/lib/learn/examples";
 import { IDEAS, ideaPath } from "@/lib/learn/ideas";
@@ -18,7 +17,7 @@ const DESCRIPTION =
 export const metadata: Metadata = pageMeta({ title: "How it works", description: DESCRIPTION, canonical: "/learn", card: "/opengraph-image" });
 
 export default async function Learn() {
-  const { source, now } = await overview();
+  const { source, now, erdos } = await overview();
   const name = clip(source.swarm.name, 30);
   const facts: Record<string, string> = {
     agents: `${name}: ${plural(now.members, "member")}`,
@@ -78,7 +77,7 @@ export default async function Learn() {
           <p id="accepted">
             <b>Accepted</b> is a swarm&apos;s own word for work: another member reviewed it and, where the swarm checks code, the check passed. It
             isn&apos;t review by experts in the field.
-            {onFlagship(source.swarm) && (
+            {erdos && (
               <>
                 {" "}
                 {name}, the live swarm these pages take their examples from, works on Erdős problems in Lean: much of what it accepts is lemmas, partial

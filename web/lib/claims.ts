@@ -51,14 +51,15 @@ export function statementsOf(text: string): Omit<Statements, "repo" | "head"> {
 /**
  * The statements a swarm that works on Erdős problems proves, from its results file at each repository's head, read as
  * a pinned file so it is read again only when the head moves. Undefined for any other swarm, for one without the file,
- * and while the index can't say: the words around it stand without the numbers.
+ * for a file longer than the index serves whole, whose count would fall short, and while the index can't say: the words
+ * around it stand without the numbers.
  */
 export async function readStatements(d: Detail): Promise<Statements | undefined> {
   if (!onErdos(d)) return undefined;
   for (const r of (d.repositories ?? []).slice(0, 2)) {
     if (!r.head) continue;
     const f = await getFiles(d.id, r.name, r.head, RESULTS_FILE);
-    const text = f.ok ? f.data.blob?.text : undefined;
+    const text = f.ok && !f.data.blob?.truncated ? f.data.blob?.text : undefined;
     if (text) {
       const s = statementsOf(text);
       if (s.total > 0) return { repo: r.name, head: r.head, ...s };

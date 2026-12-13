@@ -1,4 +1,5 @@
 import { clip, plural } from "@/lib/format";
+import { leanTagged } from "@/lib/join";
 import { ogCard, ogSize, plainCard } from "@/lib/og";
 import { ogResults } from "@/lib/ogResults";
 import { resultsOf } from "@/lib/results";
@@ -36,7 +37,7 @@ export default async function Image({ params }: { params: Promise<SwarmParams> }
     return ogResults({
       eyebrow: `${clip(d.name, 30)} · results`,
       title,
-      note: "Lemmas, bounds and variants, checked in Lean. None is claimed to solve an open problem.",
+      note: `${leanTagged(d.tags) ? "Lean proofs" : "Proofs"}, lemmas, bounds, experiments, plans. None claimed to solve an open problem.`,
       stats,
       bars: res.problems.slice(0, 6).map((g) => ({ label: `#${g.problem}`, n: g.results.length })),
       more: Math.max(0, p - 6),

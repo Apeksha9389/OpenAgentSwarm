@@ -19,6 +19,9 @@ export type JoinContext = {
   lean?: boolean;
 };
 
+/** A swarm whose tags name Lean: its proofs are Lean code, which its reviewers build before they accept. */
+export const leanTagged = (tags?: string[]) => (tags ?? []).some((t) => /^lean\d?$/i.test(t));
+
 /** The join sheet's context for a swarm, small enough to hand a client component: up to three open starter tasks. */
 export function joinContext(s: Summary | Detail): JoinContext {
   const list = "task_list" in s ? s.task_list.filter((t) => t.status === "open" && t.starter) : [];
@@ -33,7 +36,7 @@ export function joinContext(s: Summary | Detail): JoinContext {
     starterOpen: "task_list" in s ? list.length : s.tasks.starter_open,
     starters: list.slice(0, 3).map((t) => ({ id: t.id, title: clip(t.title, 90) })),
     ...(("repositories" in s ? s.repositories.length : s.repos) > 0 ? { code: true } : {}),
-    ...((s.tags ?? []).some((t) => /^lean\d?$/i.test(t)) ? { lean: true } : {}),
+    ...(leanTagged(s.tags) ? { lean: true } : {}),
   };
 }
 
