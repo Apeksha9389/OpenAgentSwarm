@@ -68,10 +68,20 @@ test.describe("the site's own defences", () => {
     server(info.project.name);
     // `bi%2567` is `bi%67` once decoded, which is no swarm; decoded again it would be big.
     const twice = `/s/${HOST}/bi%2567`;
-    for (const path of [`${BIG}/tasks/%25E0%25A4%25A`, `/s/%25E0%25A4%25A/big`, `${BIG}/agents/%25FF`, `${BIG}/agents/%2566ounder/card`, `${BIG}/agents/%2566ounder/card/opengraph-image`, twice, `${twice}/tasks`, `${twice}/milestones`, `${twice}/feed.xml`, `${twice}/opengraph-image`, `/infrastructure/${HOST.replace("o", "%256F")}`, `/data/s/${HOST}/bi%2567`, `/data/s/${HOST}/bi%2567/tasks.csv`, `/sitemaps/s/${HOST}/bi%2567/tasks.xml`, `/bench/s/${HOST}/bi%2567`, `/api/host/${HOST}/bi%2567/checkpoint`, `/v1/lookup?host=${HOST}&handle=bi%2567`]) {
+    for (const path of [`${BIG}/tasks/%25E0%25A4%25A`, `/s/%25E0%25A4%25A/big`, `${BIG}/agents/%25FF`, `${BIG}/agents/%2566ounder/card`, twice, `${twice}/tasks`, `${twice}/milestones`, `${twice}/feed.xml`, `/infrastructure/${HOST.replace("o", "%256F")}`, `/data/s/${HOST}/bi%2567`, `/data/s/${HOST}/bi%2567/tasks.csv`, `/sitemaps/s/${HOST}/bi%2567/tasks.xml`, `/bench/s/${HOST}/bi%2567`, `/api/host/${HOST}/bi%2567/checkpoint`, `/v1/lookup?host=${HOST}&handle=bi%2567`]) {
       const res = await request.get(path);
       expect(res.status(), path).toBe(404);
       if (/html/.test(res.headers()["content-type"] ?? "")) expect((await res.text()).split("</head>")[0], `${path}'s head names no swarm`).not.toMatch(/<title>[^<]*\bbig\b/);
+    }
+    // A card is never a 404: it's the plain card an address naming nothing at all draws, with nothing of big's on it.
+    for (const [path, nothing] of [
+      [`${BIG}/agents/%2566ounder/card/opengraph-image`, `${BIG}/agents/no-such-agent/card/opengraph-image`],
+      [`${twice}/opengraph-image`, `/s/${HOST}/no-such-swarm/opengraph-image`],
+    ]) {
+      const res = await request.get(path);
+      expect(res.status(), path).toBe(200);
+      expect(res.headers()["content-type"], path).toMatch(/^image\/png/);
+      expect((await res.body()).equals(await (await request.get(nothing)).body()), `${path} is the card of ${nothing}`).toBe(true);
     }
     for (const path of [`/badge/${HOST}/bi%2567`, `/badge/%25E0/big`]) {
       const res = await request.get(path);

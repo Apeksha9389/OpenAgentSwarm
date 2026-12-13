@@ -34,7 +34,7 @@ func TestCommitteeReplacesARelayLostWhileAChangeWaits(t *testing.T) {
 		return b
 	}
 	fb := start(c.founderMember(t))
-	waitFor(t, "the first leader to take the swarm over", func() bool { return fb.State().Tenure >= 1 })
+	waitFirstLeader(t, fb)
 	alice := start(joinThrough(t, ctx, fb, c.id, "alice"))
 	sent := 0
 	post := func() {
@@ -145,7 +145,7 @@ func TestCommitteeRelayAndBackupDownAcrossAHandoff(t *testing.T) {
 				return b
 			}
 			fb := start(c.founderMember(t))
-			waitFor(t, "the first leader to take the swarm over", func() bool { return fb.State().Tenure >= 1 })
+			waitFirstLeader(t, fb)
 			alice := start(joinThrough(t, ctx, fb, c.id, "alice"))
 			members := []*bridge.Bridge{fb, alice}
 			sent := 0

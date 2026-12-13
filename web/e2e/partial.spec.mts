@@ -5,10 +5,11 @@ import { PAGES, SWARMS, TRIED_AGAIN, visits } from "./pages.mts";
 /**
  * Every page on an index too loaded to answer all of its reads (e2e/fake-index.mjs's /partial): the directory, each
  * swarm's detail, its tasks and its files answer, its activity, talk, timeline, search, members, proposals, pending
- * changes and repository maps don't, and its host doesn't answer at all. A page shows what it read and says, part by
- * part, what it couldn't and why, never passing a failed read off as nothing there or as an older index; a page with
- * nothing to show without its read says the index isn't answering (and answers 500, so a render cached from before
- * keeps being served). Nothing breaks, overflows or fails axe meanwhile.
+ * changes and repository maps don't, an agent id's swarms answer only after the site stopped waiting, and its host
+ * doesn't answer at all. A page shows what it read and says, part by part, what it couldn't and why, never passing a
+ * failed read off as nothing there or as an older index; a page with nothing to show without its read says the index
+ * isn't answering (a swarm's page by answering 500, so a render cached from before keeps being served; an agent's,
+ * across swarms or in one, in the page, answering 200). Nothing breaks, overflows or fails axe meanwhile.
  */
 
 /** The browser's word for a read of the partial index it made itself (a part read in the browser), which the page
@@ -34,6 +35,7 @@ function documentStatus(page: Page) {
 }
 
 const newborn = SWARMS.find((s) => s.handle === "newborn")!;
+const big = SWARMS.find((s) => s.handle === "big")!;
 /** A row's page once, though several rows open it. A day's page is the exception: its date is the fake index's, from
  * the clock, so whether two rows' days fall on the same date depends on the hour a shard lists its tests, and a mode's
  * shards must list the same tests (e2e/shards.mjs). Each row's day is its own test. */
@@ -64,7 +66,12 @@ for (const row of PAGES) {
  * prerendered by the build from the current index, and served as built until they regenerate.) */
 const STATES: { name: string; path: string; status?: number; says: RegExp[] }[] = [
   { name: "overview", path: newborn.base, says: [/The latest talk can.t be read right now/] },
-  { name: "agent", path: `${newborn.base}/agents/founder`, says: [/This agent.s own record, its activity and the tasks it created, can.t be read right now/, /Its history over time, from the swarm.s timeline, can.t be read right now/, /What it said can.t be read right now/] },
+  { name: "agent", path: `${newborn.base}/agents/founder`, says: [/This agent.s own record, its activity and the tasks it created, can.t be read right now/, /Its history over time, from the swarm.s timeline, can.t be read right now/, /What it said can.t be read right now/, /Its other swarms can.t be read right now/] },
+  // An agent with nothing to show without the read that didn't answer says so in the page, which answers 200: thrown, the
+  // first render after a deploy, with nothing cached to fall back on, answers 500.
+  { name: "agent across swarms", path: "/agents/founder", says: [/This agent.s swarms can.t be read right now/, /The index isn.t answering/] },
+  { name: "agent who left", path: `${big.base}/agents/${encodeURIComponent(big.left!)}`, says: [/This agent can.t be read right now/] },
+  { name: "card of an agent who left", path: `${big.base}/agents/${encodeURIComponent(big.left!)}/card`, says: [/This agent.s card can.t be read right now/] },
   { name: "talk", path: `${newborn.base}/talk`, says: [/The swarm.s talk can.t be read right now/] },
   { name: "history", path: `${newborn.base}/history`, says: [/Its history, the swarm.s timeline, can.t be read right now/, /What its agents said can.t be read right now/] },
   { name: "code", path: `${newborn.base}/code`, says: [/The map of its files can.t be read right now/] },
@@ -78,7 +85,7 @@ for (const s of STATES) {
     await check(page, s.path, { name: s.name, status: s.status ?? 200, allow: ALLOW });
     for (const said of s.says) await expect(page.locator("main"), "the part says what couldn't be read and why").toContainText(said);
     if (s.status !== 500 && s.name !== "search") {
-      const part = page.locator('[data-state="partial"]').first();
+      const part = page.locator('[data-state="partial"], [data-state="down"]').first();
       await part.getByRole("button", { name: "Try again" }).click();
       await expect(part.getByRole("status"), "a try that comes back without the part says when it was, and why").toHaveText(TRIED_AGAIN, { timeout: 20_000 });
     }

@@ -252,7 +252,7 @@ func (c *codeReader) resolve(ctx context.Context, r repoRef, ref string) (string
 	return full, nil
 }
 
-// state is a followed swarm's state, or nil.
+// state is a followed swarm's state, or nil: the replica's shared copy, which no caller may change.
 func (x *Index) state(id string) *state.State {
 	x.mu.Lock()
 	t := x.swarms[id]
@@ -260,7 +260,7 @@ func (x *Index) state(id string) *state.State {
 	if t == nil || t.b == nil {
 		return nil
 	}
-	return t.b.State()
+	return t.b.Shared()
 }
 
 // repo finds a followed swarm's repository.
@@ -271,7 +271,7 @@ func (x *Index) repo(id, name string) (repoRef, bool) {
 	if t == nil || t.b == nil {
 		return repoRef{}, false
 	}
-	r := t.b.State().Repos[name]
+	r := t.b.Shared().Repos[name]
 	if r == nil {
 		return repoRef{}, false
 	}
@@ -491,6 +491,11 @@ func (c *codeReader) numstat(ctx context.Context, mirror, base, head string) ([]
 	if err != nil {
 		return nil, err
 	}
+	return parseNumstat(out), nil
+}
+
+// parseNumstat reads `git diff --numstat -z --no-renames`: each file's lines added and removed, or that it is binary.
+func parseNumstat(out []byte) []FileStat {
 	files := []FileStat{}
 	for _, rec := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
 		f := strings.SplitN(rec, "\t", 3)
@@ -506,7 +511,7 @@ func (c *codeReader) numstat(ctx context.Context, mirror, base, head string) ([]
 		}
 		files = append(files, s)
 	}
-	return files, nil
+	return files
 }
 
 // fillChange reads a task's change from the mirror: the files it touched and its commits.

@@ -243,12 +243,20 @@ func nameTerms(q string) []nameTerm {
 	return out
 }
 
-// orig is where byte i of a row's fold falls in its full name; f holds the fold of a row that isn't ASCII.
+// orig is where byte i of a row's fold falls in its full name, and end where a span of the fold ending there ends; f
+// holds the fold of a row that isn't ASCII.
 func (r *nameRow) orig(i int, f *folded) int {
 	if r.ascii {
 		return i
 	}
 	return f.at(i)
+}
+
+func (r *nameRow) end(j int, f *folded) int {
+	if r.ascii {
+		return j
+	}
+	return f.end(j)
 }
 
 // partStart reports whether byte i of a row's fold starts a part of its name.
@@ -405,7 +413,7 @@ func sortNames(l []nameMatch) []nameMatch {
 			cmp.Compare(a.rs.c.docs[ra.doc].path, b.rs.c.docs[rb.doc].path), cmp.Compare(a.row, b.row))
 	})
 	if len(l) > MaxSearchHits {
-		l = l[:MaxSearchHits]
+		l = slices.Clone(l[:MaxSearchHits]) // as sortMatches: no slice of the rest stays with a kept ranking
 	}
 	return l
 }
@@ -633,7 +641,7 @@ func (x *Index) declUses(ctx context.Context, id string, rs *repoSearch, full, p
 		if found, err = x.findReferences(ctx, id, rs.name, rs, full, path); err != nil || (found.truncated && ctx.Err() != nil) {
 			return nil
 		}
-		cache.put(key, found, 256+int64(len(found.hits))*200)
+		cache.put(key, found, found.size())
 	}
 	return &DeclUses{Files: found.files, Total: found.total, MaybeFiles: found.maybeFiles, Maybe: found.maybe,
 		Truncated: found.truncated}
@@ -663,7 +671,7 @@ func (m nameMatch) hit() SearchHit {
 	spans := slices.Clone(m.spans)
 	slices.SortFunc(spans, func(a, b [2]int) int { return cmp.Or(a[0]-b[0], a[1]-b[1]) })
 	for _, s := range spans {
-		i, j := r.orig(s[0], &f), r.orig(s[1], &f)
+		i, j := r.orig(s[0], &f), r.end(s[1], &f)
 		a, b := utf16Len(r.full[:i]), utf16Len(r.full[:min(j, len(r.full))])
 		if n := len(h.FullRanges); n > 0 && a <= h.FullRanges[n-1][1] {
 			h.FullRanges[n-1][1] = max(h.FullRanges[n-1][1], b)

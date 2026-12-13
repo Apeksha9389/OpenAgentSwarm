@@ -291,12 +291,7 @@ func parseIncremental(out []byte) ([][]int, []string, map[string]string) {
 			continue
 		}
 		if name, ok := strings.CutPrefix(line, "filename "); ok && cur != "" {
-			if strings.HasPrefix(name, `"`) {
-				if uq, err := strconv.Unquote(name); err == nil {
-					name = uq
-				}
-			}
-			names[cur] = name
+			names[cur] = unquoteC(name)
 		}
 	}
 	sort.Slice(groups, func(i, j int) bool { return groups[i].start < groups[j].start })
@@ -403,15 +398,18 @@ func (c *codeReader) lineCounts(ctx context.Context, mirror, sha string) (map[st
 	if err != nil && len(out) == 0 {
 		return map[string]int{}, nil // git grep answers 1 when no file has a line
 	}
+	return parseLineCounts(out, sha), nil
+}
+
+// parseLineCounts reads `git grep -z -c` at a commit: each text file's lines.
+func parseLineCounts(out []byte, sha string) map[string]int {
 	counts := map[string]int{}
-	prefix := sha + ":"
-	for _, line := range strings.Split(string(out), "\n") {
-		name, n, ok := strings.Cut(strings.TrimPrefix(line, prefix), "\x00")
-		if v, err := strconv.Atoi(n); ok && err == nil {
-			counts[name] = v
+	grepRecords(out, sha, func(path, n string) {
+		if v, err := strconv.Atoi(n); err == nil {
+			counts[path] = v
 		}
-	}
-	return counts, nil
+	})
+	return counts
 }
 
 // blameCommits reads the messages of a blame's commits, in its order.
@@ -757,15 +755,15 @@ func (x *Index) countHead(ctx context.Context, swarm string, r repoRef, changes 
 		var log []byte
 		cut := false
 		if err == nil {
-			log, cut, err = c.git(ctx, r.mirror, 8<<20, "log", "-z", "--format=", "--name-only", "--no-renames",
+			log, cut, err = c.git(ctx, r.mirror, 8<<20, "log", "-z", logFormat, "--name-only", "--no-renames",
 				prev+".."+sha)
 		}
 		fresh = err != nil || cut
-		for _, p := range strings.Split(string(log), "\x00") {
-			if p = strings.TrimPrefix(p, "\n"); p != "" {
+		logNames(log, func(_, p string) {
+			if p != "" {
 				touched[p] = true
 			}
-		}
+		})
 	}
 	next := map[string]*fileCount{}
 	var todo []file
@@ -858,7 +856,7 @@ func (x *Index) refreshOwners() {
 		if t.b == nil {
 			continue
 		}
-		for name, r := range t.b.State().Repos {
+		for name, r := range t.b.Shared().Repos {
 			if r.Head != "" {
 				list = append(list, want{id, name})
 			}

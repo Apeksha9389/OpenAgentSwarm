@@ -880,7 +880,7 @@ func (x *Index) refreshSearch(ctx context.Context) {
 			continue
 		}
 		live[id] = true
-		for name := range t.b.State().Repos {
+		for name := range t.b.Shared().Repos {
 			list = append(list, want{id, name})
 		}
 	}

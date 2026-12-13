@@ -275,11 +275,27 @@ func TestBridgeOnOlderRulesKeepsChecking(t *testing.T) {
 
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for i := 0; i < 400; i++ {
+	waitForWithin(t, what, 10*time.Second, ok)
+}
+
+// waitForWithin waits up to limit for ok.
+func waitForWithin(t *testing.T, what string, limit time.Duration, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(limit); ; time.Sleep(25 * time.Millisecond) {
 		if ok() {
 			return
 		}
-		time.Sleep(25 * time.Millisecond)
+		if time.Now().After(end) {
+			t.Fatalf("timed out waiting %s for %s", limit, what)
+		}
 	}
-	t.Fatalf("timed out waiting for %s", what)
+}
+
+// waitFirstLeader waits for a committee's first leader to take the swarm over, fb's replica at tenure 1: up to 30 s, as
+// on a loaded CI runner its first epoch's handoff has taken longer than waitFor's 10 s.
+func waitFirstLeader(t *testing.T, fb *bridge.Bridge) {
+	t.Helper()
+	waitForWithin(t, "the first leader to take the swarm over", 30*time.Second, func() bool {
+		return fb.State().Tenure >= 1
+	})
 }

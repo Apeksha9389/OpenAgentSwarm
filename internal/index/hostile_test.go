@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
 // hostileSlow is how much slower the race detector makes this work, and hostileFat how much more it allocates, as its
@@ -78,6 +82,8 @@ func hostileOutlines() map[string]struct{ lang, text string } {
 		"sections of 250 parts":        {"lean", fill("", "section "+strings.Repeat("a.", 249)+"a\nopen B\n", "")},
 		"imports a bracket opens":      {"python", fill("", "from a import (\n", "")},
 		"imports a backslash carries":  {"python", fill("", "import a \\\n", "")},
+		"imports past the most read":   {"python", fill("", "import a\n", "")},
+		"opens on one long line":       {"lean", fill("", "open ", "\n")},
 		"functions nested 700 deep": {"python", func() string {
 			var b strings.Builder
 			b.WriteString("def " + strings.Repeat("f", 100000) + "():\n")
@@ -374,5 +380,119 @@ func TestSymbolsShareOneRead(t *testing.T) {
 	}
 	if err := <-done; !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("the request that gave up: %v", err)
+	}
+}
+
+// TestRankingsKeepNoMoreThanTheyRank: a query that matches every post ranks many thousands of them, each with the
+// places it shows. The ranking the search caches for its next pages holds the best MaxSearchHits alone: a slice of the
+// sorted matches kept the rest, and their places, as long as the cache kept the ranking (67 MB after a crawl of
+// erdos's searches), and the cache kept a ranking past its time until 16 newer ones pushed it out.
+func TestRankingsKeepNoMoreThanTheyRank(t *testing.T) {
+	var posts []*postDocText
+	for i := range 3 * MaxSearchHits {
+		posts = append(posts, &postDocText{text: fmt.Sprintf("the lemma %d and the bound", i),
+			post: postDoc{index: int64(i), kind: "msg.post", actor: "a"}})
+	}
+	st := &state.State{SwarmID: "s", Entries: int64(len(posts))}
+	ti := buildText(1, st, posts)
+	terms := parseQuery("the")
+	all := rankTalk(context.Background(), ti.talk, st, terms)
+	if len(all) != len(posts) {
+		t.Fatalf("ranked %d posts of %d", len(all), len(posts))
+	}
+	kept := sortMatches(all, func(a, b docMatch) int { return 0 })
+	if len(kept) != MaxSearchHits || cap(kept) > MaxSearchHits*5/4 {
+		t.Errorf("a ranking keeps %d matches and holds room for %d of the %d ranked", len(kept), cap(kept), len(all))
+	}
+	names := make([]nameMatch, 3*MaxSearchHits)
+	rs := &repoSearch{c: &corpus{docs: []*sdoc{{path: "a.lean"}}}, names: []nameRow{{full: "a"}}}
+	for i := range names {
+		names[i] = nameMatch{rs: rs, spans: [][2]int{{0, 1}}}
+	}
+	if got := sortNames(names); len(got) != MaxSearchHits || cap(got) > MaxSearchHits*5/4 {
+		t.Errorf("a declarations ranking holds room for %d of the %d ranked", cap(got), len(names))
+	}
+
+	ss := &swarmSearch{}
+	old := &ranked{key: "old", at: time.Now().Add(-searchCacheTTL)}
+	ss.keep(old)
+	ss.keep(&ranked{key: "new", at: time.Now()})
+	if len(ss.cache) != 1 || ss.cache[0].key != "new" {
+		t.Errorf("a ranking past its time stays cached: %d kept", len(ss.cache))
+	}
+	for i := range 2 * searchCacheSize {
+		ss.keep(&ranked{key: fmt.Sprint(i), at: time.Now()})
+	}
+	if len(ss.cache) != searchCacheSize {
+		t.Errorf("%d rankings cached", len(ss.cache))
+	}
+}
+
+// TestNamespaceLinksShareTheirTargets reads a file naming Root.Sub.g again and again, where every file of the
+// repository opens namespace Root: each use links Root to every command that opens it. That list was copied for each
+// use, 160 MB for one file, all of it kept with the file's answer in a cache that counted 48 bytes a link. A file reads
+// each namespace's list once, and the cache counts what the answer holds.
+func TestNamespaceLinksShareTheirTargets(t *testing.T) {
+	var docs []*sdoc
+	add := func(path, text string) {
+		d := &sdoc{text: text, starts: lineStarts(text), lang: "lean", repo: "lib", path: path}
+		d.decls, d.scopes = outline("lean", d.text, d.starts)
+		docs = append(docs, d)
+	}
+	for i := range 2000 {
+		add(fmt.Sprintf("Root/F%d.lean", i), fmt.Sprintf("namespace Root\ntheorem f%d : True := trivial\nend Root\n", i))
+	}
+	add("Root/Sub.lean", "namespace Root.Sub\ntheorem g : True := trivial\nend Root.Sub\n")
+	add("Uses.lean", fill("", "example : True := Root.Sub.g\n", ""))
+	rs := &repoSearch{name: "lib", head: "h", c: buildCorpus(docs)}
+	rs.defs = defsOf(rs.c.docs)
+	rs.buildIntel()
+	di := int32(len(docs) - 1)
+
+	var fi *fileIntel
+	runtime.GC()
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+	took, alloc := measured(func() {
+		var err error
+		if fi, err = readIntel(context.Background(), rs, di); err != nil {
+			t.Fatal(err)
+		}
+	})
+	runtime.GC()
+	var after runtime.MemStats
+	runtime.ReadMemStats(&after)
+	kept := int64(after.HeapAlloc) - int64(before.HeapAlloc)
+	runtime.KeepAlive(fi)
+	runtime.KeepAlive(rs)
+	t.Logf("%d links in %v, %d KiB allocated, %d KiB kept, %d KiB counted", len(fi.links), took, alloc>>10, kept>>10,
+		fi.size()>>10)
+	if len(fi.links) < MaxSymbolUses/2 || took > hostileSlow()*2*time.Second {
+		t.Errorf("%d links in %v", len(fi.links), took)
+	}
+	if !raceDetector && (alloc > 64<<20 || kept > 8<<20 || fi.size() < kept/2) {
+		t.Errorf("%d bytes allocated, %d kept, %d counted", alloc, kept, fi.size())
+	}
+}
+
+// TestViewsShareTheReplicasState: every view reads a swarm's state from its bridge's shared copy, made once per change
+// (bridge.Shared). State copies the whole replica through JSON, 45 MB of allocations for erdos's 1,400 tasks, and the
+// views took one per read, two or three for a code view: a crawl of erdos's pages allocated 200 GB and held the heap
+// near 570 MB beside the 230 MB it keeps.
+func TestViewsShareTheReplicasState(t *testing.T) {
+	files, _ := filepath.Glob("*.go")
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if strings.Contains(line, ".State()") {
+				t.Errorf("%s:%d copies a replica's state for a read: %s", name, i+1, strings.TrimSpace(line))
+			}
+		}
 	}
 }

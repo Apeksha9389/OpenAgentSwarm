@@ -119,7 +119,7 @@ func (x *Index) HostStatuses() []HostStatus {
 	x.mu.Unlock()
 	followed := map[string]int{}
 	for _, o := range open {
-		if o.b.State().SwarmID != "" {
+		if o.b.Shared().SwarmID != "" {
 			followed[o.by]++
 		}
 	}

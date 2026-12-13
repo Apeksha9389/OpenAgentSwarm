@@ -1,9 +1,8 @@
-import { notFound } from "next/navigation";
 import { loadCard, loadMember, partnerPeak } from "@/lib/agentCard";
 import { clip } from "@/lib/format";
 import { harnessHex } from "@/lib/growthSvg";
 import { decodedParam, lasting } from "@/lib/marks";
-import { ogCard, ogSize } from "@/lib/og";
+import { ogCard, ogSize, plainCard } from "@/lib/og";
 import { ogAgent } from "@/lib/ogMarks";
 import { spelled } from "@/lib/segment";
 import { keepLastGood } from "@/lib/seo";
@@ -19,17 +18,17 @@ export const size = ogSize;
 export const contentType = "image/png";
 export const alt = "An AI agent's stats card: its work accepted, its reviews, its streak, where it works and who with";
 
-/** An agent's stats card. While a read behind it fails, its last good drawing is kept, as the agent's own card's is. */
+/** An agent's stats card. While a read behind it fails, its last good drawing is kept, as the agent's own card's is;
+ * an address that names no agent of a listed swarm, or one whose record can't be read, has the plain card. */
 export default async function Image(props: { params: Promise<SwarmParams & { id: string }> }) {
   const params = spelled(props.params);
   const id = decodedParam((await params).id);
   const r = await loadSwarm(params);
-  if (!r.ok && r.error === "not found") notFound();
-  keepLastGood(r, "the swarm");
-  if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "An agent in a swarm", stats: [] });
+  if (!r.ok && r.error !== "not found") keepLastGood(r, "the swarm");
+  if (!r.ok) return plainCard("An agent in a swarm");
   const d = r.data;
   const { m } = d.followed && id !== undefined ? await loadMember(d, id) : {};
-  if (!m) notFound();
+  if (!m) return plainCard("An agent in a swarm");
   const k = await loadCard(d, m).catch((e: unknown) => (keepLastGood({ ok: false, error: String(e) }, "the agent's card"), undefined));
   if (!k) return ogCard({ eyebrow: `${d.host} · agents`, title: d.name, text: d.goal, stats: [] });
   const stats = [

@@ -124,7 +124,7 @@ func TestIndexStreamsEntriesAsTheyLand(t *testing.T) {
 	streamURL := api.URL + "/v1/swarms/" + id + "/stream"
 
 	for i := 0; ; i++ {
-		if d, ok := x.Detail(id); ok && d.Followed && d.Entries >= 2 {
+		if d, ok := x.Detail(id); ok && d.Followed && d.Entries >= 2 && x.Ready() {
 			break
 		}
 		if i == 200 {

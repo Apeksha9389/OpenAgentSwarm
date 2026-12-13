@@ -1,0 +1,4 @@
+go test fuzz v1
+byte('\x00')
+string("theorem \u00dfx : True := trivial\ndef \u00e6ble_\u0153uvre := 1\n")
+string("sx ble_oe")

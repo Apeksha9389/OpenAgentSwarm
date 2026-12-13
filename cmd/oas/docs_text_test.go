@@ -67,6 +67,7 @@ var envUnlisted = map[string]string{
 	"OAS_FASTCLOCK_DRAND":   "read only by a fast-clock soak build (go build -tags fastclock); release builds leave it out",
 	"OAS_FASTCLOCK_ROUND":   "read only by a fast-clock soak build (go build -tags fastclock); release builds leave it out",
 	"OAS_PPROF":             "read only by a profiling build (go build -tags pprof) for load tests; release builds leave it out",
+	"GOMEMLIMIT":            "Go's own setting, which the runtime reads; oas index serve only lets it win over --memory-limit, which its help names",
 }
 
 var cmdGroups = []docGroup{

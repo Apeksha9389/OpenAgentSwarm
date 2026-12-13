@@ -1,6 +1,7 @@
 package index
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -71,6 +72,7 @@ func TestLastSeenPrefersTheReconnectHeader(t *testing.T) {
 
 func TestStreamRefusesPastItsCap(t *testing.T) {
 	x := quiet(New(t.TempDir(), func() ([]string, error) { return nil, nil }))
+	x.Discover(context.Background()) // ready, following nothing
 	x.MaxStreams = 2
 	x.streams.Store(2)
 	rec := httptest.NewRecorder()

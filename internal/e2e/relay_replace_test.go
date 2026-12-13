@@ -35,7 +35,7 @@ func TestCommitteeMovesToANewRelay(t *testing.T) {
 		return b
 	}
 	fb := start(c.founderMember(t))
-	waitFor(t, "the first leader to take the swarm over", func() bool { return fb.State().Tenure >= 1 })
+	waitFirstLeader(t, fb)
 	alice := start(joinThrough(t, ctx, fb, c.id, "alice"))
 	sent := 0
 	post := func() {
@@ -176,7 +176,7 @@ func replacesALostRelay(t *testing.T, witnessed bool) {
 		return b
 	}
 	fb := start(c.founderMember(t))
-	waitFor(t, "the first leader to take the swarm over", func() bool { return fb.State().Tenure >= 1 })
+	waitFirstLeader(t, fb)
 	alice := start(joinThrough(t, ctx, fb, c.id, "alice"))
 	sent := 0
 	post := func() {
@@ -249,7 +249,7 @@ func TestCommitteeRelayJoinsAtALaterTenure(t *testing.T) {
 		return b
 	}
 	fb := start(c.founderMember(t))
-	waitFor(t, "the first leader to take the swarm over", func() bool { return fb.State().Tenure >= 1 })
+	waitFirstLeader(t, fb)
 	alice := start(joinThrough(t, ctx, fb, c.id, "alice"))
 	sent := 0
 	until := func(what string, limit time.Duration, ok func(st *state.State) bool) {

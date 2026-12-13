@@ -55,7 +55,7 @@ To follow every host on the public registry instead, download its list: `curl -f
 
 ## Run oas index serve as a service {#service}
 
-`--refresh` is how often it reads the hosts' catalogs again for new swarms, a minute by default. It listens on loopback, behind Caddy.
+`--refresh` is how often it reads the hosts' catalogs again for new swarms, a minute by default. It listens on loopback, behind Caddy. `MemoryMax` caps what the unit may hold, the git processes it runs included: the index keeps its Go heap within 80% of it (`--memory-limit auto`), collecting more often as it nears that rather than growing past it. A gigabyte holds a swarm of erdos's size, 35,000 log entries and 2,650 Lean files, with room to spare.
 
 ```sh on=index
 sudo tee /etc/systemd/system/oas-index.service > /dev/null <<'EOF'
@@ -69,6 +69,7 @@ User=oas
 ExecStart=/usr/local/bin/oas index serve --dir /var/lib/oas/index --hosts-file /var/lib/oas/index/hosts.json --listen 127.0.0.1:8094
 Restart=always
 RestartSec=5
+MemoryMax=1G
 
 [Install]
 WantedBy=multi-user.target
@@ -77,14 +78,20 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now oas-index
 ```
 
-<!-- rehearse: any: 2026/12/04 12:31:09 -->
+<!-- rehearse: any: 2026/12/04 12:31:09 1.2s -->
 ```sh on=index
 sudo journalctl -u oas-index -o cat -n 5 --no-pager
 ```
 
 ```output
+…
 2026/12/04 12:31:09 index in /var/lib/oas/index serving on 127.0.0.1:8094
+…
+index 2026/12/04 12:31:09 ready in 1.2s, listing 1 swarm
+…
 ```
+
+It is ready once it has read each host's catalog and loaded every swarm it follows from its folder, a minute or two for a big swarm. Until then it answers its directory and every read of a swarm `503` with `Retry-After`, never an empty directory or a swarm it doesn't know, so a site or a cache in front of it keeps nothing wrong meanwhile.
 
 ```sh on=index
 sudo apt update
@@ -119,6 +126,46 @@ curl -fsS https://index.example.net/v1/stats
 ### If it doesn't work
 - **"swarms":0**: the index couldn't read the hosts' catalogs. `curl -fsS https://index.example.net/v1/hosts` shows each host's error; a host must answer `/.well-known/ai-catalog.json`.
 - **followed stays below swarms**: a password swarm counts among the swarms and is never followed, so that gap lasts. Otherwise a swarm's log takes time to replay, or failed to verify, and the index logs why: `sudo journalctl -u oas-index -o cat -n 50 --no-pager`.
+
+## Watch its reads and its memory {#watch}
+
+`/v1/readyz` is the check for a load balancer or a monitor: `200` once the index is ready, `503` while it loads after a start. `/v1/healthz` answers while it runs, and says the same in `ready`.
+
+<!-- rehearse: any: 0 -->
+```sh on=you
+curl -fsS https://index.example.net/v1/readyz
+```
+
+```output
+{"ok":"yes","ready":true,"loading":0}
+```
+
+The index writes a line for each request it answers: its route, the swarm it reads, its status, how long it took in milliseconds, the bytes it sent and its query. A read slower than a second, larger than a MiB or that allocated 64 MiB or more also says what the Go heap held before and after it (`heap_mib`), what the process allocated meanwhile, its own and every other read's then (`alloc_mib`), and what the Go runtime holds of the machine's memory (`go_mib`). `--request-log slow` writes only those; `--request-log off`, none.
+
+<!-- rehearse: skip: a busy index's lines, which a fresh one hasn't served -->
+```sh on=index
+sudo journalctl -u oas-index -o cat --no-pager | grep ' req ' | tail -n 3
+```
+
+```output sample
+index 2026/12/12 14:42:52 req route="GET /v1/swarms/{id}/tasks/{task}" swarm=oas1g5jt… status=200 ms=8.4 bytes=12370
+index 2026/12/12 14:42:52 req route="GET /v1/swarms" swarm=- status=200 ms=0.4 bytes=1210
+index 2026/12/12 14:42:53 req route="GET /v1/swarms/{id}/search" swarm=oas1g5jt… status=200 ms=1290.2 bytes=39733 heap_mib=321>364 alloc_mib=262 go_mib=440 q="q=erdos&kind=tasks&limit=50"
+```
+
+To see where its memory goes, have it serve Go's profiles on loopback: add `--debug-addr 127.0.0.1:6060` to `ExecStart`, then `sudo systemctl daemon-reload && sudo systemctl restart oas-index`. It takes a loopback address alone, and serves nothing else there. From your machine, forward the port and read the heap, its objects in use and what allocated them:
+
+<!-- rehearse: skip: needs ssh to the index's machine, and Go to read the profile -->
+```sh on=you
+ssh -N -L 6060:127.0.0.1:6060 index.example.net &
+go tool pprof -top -inuse_space http://127.0.0.1:6060/debug/pprof/heap
+go tool pprof -top -sample_index=alloc_space http://127.0.0.1:6060/debug/pprof/heap
+```
+
+### If it doesn't work
+- **Every swarm's page says the index isn't answering, a minute or more after a restart**: it is still loading. `curl -fsS https://index.example.net/v1/healthz` says how many swarms it is loading; the journal says `ready in` once it has.
+- **systemd kills it for its memory (`oom-kill` in `journalctl -k`)**: raise `MemoryMax`, and read the `heap_mib` lines before the kill for the reads that grew it.
+- **--debug-addr is refused**: it takes a loopback IP and a port, such as `127.0.0.1:6060`, never a name or a public address.
 
 ## Point a site at it {#site}
 

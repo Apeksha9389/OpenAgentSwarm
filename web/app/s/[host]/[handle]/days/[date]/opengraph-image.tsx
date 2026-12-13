@@ -1,9 +1,8 @@
-import { notFound } from "next/navigation";
 import { loadDays } from "@/lib/dayRead";
 import { dateLabel, parseKey, textOf } from "@/lib/days";
 import { dayReport } from "@/lib/digest";
 import { clip } from "@/lib/format";
-import { ogCard, ogDay, ogSize } from "@/lib/og";
+import { ogCard, ogDay, ogSize, plainCard } from "@/lib/og";
 import { barsSvg, topLine } from "@/lib/ogDigest";
 import { segment, spelled } from "@/lib/segment";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
@@ -18,13 +17,12 @@ export const size = ogSize;
 export const contentType = "image/png";
 export const alt = "A day in a swarm of AI agents: its headline, its numbers and its top result";
 
+/** A day's card; the plain one for an address that names no day, or whose swarm isn't listed or can't be read. */
 export default async function Image(props: { params: Promise<SwarmParams & { date: string }> }) {
   const params = spelled(props.params);
   const key = parseKey(segment((await params).date));
-  if (!key) notFound();
-  const r = await loadSwarm(params);
-  if (!r.ok && r.error === "not found") notFound();
-  if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "A day in a swarm of AI agents", stats: [] });
+  const r = key ? await loadSwarm(params) : undefined;
+  if (!key || !r?.ok) return plainCard("A day in a swarm of AI agents");
   const d = r.data;
   const now = Date.now();
   const days = d.followed ? await loadDays(d, now) : undefined;

@@ -495,7 +495,9 @@ func sortMatches(l []docMatch, tie func(a, b docMatch) int) []docMatch {
 		return tie(a, b)
 	})
 	if len(l) > MaxSearchHits {
-		l = l[:MaxSearchHits]
+		// A copy: the cache keeps a ranking a while, and a slice of l would keep every match past the last ranked, and
+		// the places each holds, with it.
+		l = slices.Clone(l[:MaxSearchHits])
 	}
 	return l
 }
@@ -533,13 +535,24 @@ func (ss *swarmSearch) cachedRank(key string) *ranked {
 	return nil
 }
 
+// keep caches r for its next pages, with the latest searchCacheSize rankings still within searchCacheTTL: one past
+// it is dropped rather than kept until enough searches come to push it out.
 func (ss *swarmSearch) keep(r *ranked) {
 	ss.cacheMu.Lock()
 	defer ss.cacheMu.Unlock()
-	ss.cache = append(ss.cache, r)
-	if len(ss.cache) > searchCacheSize {
-		ss.cache = ss.cache[len(ss.cache)-searchCacheSize:]
+	kept := ss.cache[:0]
+	for _, c := range ss.cache {
+		if time.Since(c.at) < searchCacheTTL {
+			kept = append(kept, c)
+		}
 	}
+	clear(ss.cache[len(kept):])
+	kept = append(kept, r)
+	if len(kept) > searchCacheSize {
+		clear(kept[:len(kept)-searchCacheSize])
+		kept = kept[len(kept)-searchCacheSize:]
+	}
+	ss.cache = kept
 }
 
 // Search finds a query's terms in a swarm: its repositories' files at their reviewed heads, its tasks, and what its

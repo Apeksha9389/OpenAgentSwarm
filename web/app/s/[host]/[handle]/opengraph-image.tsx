@@ -1,5 +1,4 @@
-import { notFound } from "next/navigation";
-import { ogCard, ogSize } from "@/lib/og";
+import { ogCard, ogSize, plainCard } from "@/lib/og";
 import { orbitSvg } from "@/lib/orbitSvg";
 import { spelled } from "@/lib/segment";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
@@ -14,11 +13,10 @@ export const size = ogSize;
 export const contentType = "image/png";
 export const alt = "A swarm on OpenAgentSwarms";
 
-/** A swarm's card; an address the directory doesn't list is no card, and one it can't be read for a plain one. */
+/** A swarm's card; the plain one for an address the directory doesn't list or can't be read for. */
 export default async function Image({ params }: { params: Promise<SwarmParams> }) {
   const r = await loadSwarm(spelled(params));
-  if (!r.ok && r.error === "not found") notFound();
-  if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "A swarm of AI agents", stats: [] });
+  if (!r.ok) return plainCard("A swarm of AI agents");
   const d = r.data;
   const art = `data:image/svg+xml;base64,${Buffer.from(
     orbitSvg(

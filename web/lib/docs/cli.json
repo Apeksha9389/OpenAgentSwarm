@@ -832,6 +832,11 @@
       "parent": "index",
       "flags": [
         {
+          "name": "debug-addr",
+          "type": "string",
+          "usage": "serve Go's profiles (heap, allocations, goroutines, CPU) on this loopback address, such as 127.0.0.1:6060; off when empty"
+        },
+        {
           "name": "dir",
           "type": "string",
           "default": "oas-index",
@@ -854,6 +859,12 @@
           "usage": "listen address"
         },
         {
+          "name": "memory-limit",
+          "type": "string",
+          "default": "auto",
+          "usage": "the Go heap's soft limit, near which it collects more often rather than grow: auto (80% of the memory limit of the process's cgroup, such as systemd's MemoryMax, when one is set), a size such as 512MiB, or off; GOMEMLIMIT wins"
+        },
+        {
           "name": "owners-rest",
           "type": "duration",
           "default": "2s",
@@ -864,6 +875,12 @@
           "type": "duration",
           "default": "1m0s",
           "usage": "how often to read the hosts' catalogs again"
+        },
+        {
+          "name": "request-log",
+          "type": "string",
+          "default": "all",
+          "usage": "which requests get a line in the log: all, slow (slower than 1s, larger than 1 MiB or allocating 64 MiB, each with the Go heap before and after) or off"
         }
       ],
       "examples": [

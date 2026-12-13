@@ -293,6 +293,7 @@ func TestIndexAnswersAsItsSpecSays(t *testing.T) {
 	}
 	reads := []struct{ route, path string }{
 		{"/v1/healthz", "/v1/healthz"},
+		{"/v1/readyz", "/v1/readyz"},
 		{"/v1/openapi.json", "/v1/openapi.json"},
 		{"/v1/stats", "/v1/stats"},
 		{"/v1/swarms", "/v1/swarms"},
