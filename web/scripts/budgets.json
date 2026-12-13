@@ -114,7 +114,7 @@
     "/agents/[id]": 20,
     "/embed/[host]/[handle]/agents/[id]": 19,
     "/s/[host]/[handle]/milestones": 22,
-    "/s/[host]/[handle]/results": 22,
+    "/s/[host]/[handle]/results": 21,
     "/s/[host]/[handle]/results/[group]": 21,
     "/s/[host]/[handle]/results/[group]/[page]": 21,
     "/s/[host]/[handle]/watch": 22,

@@ -2,7 +2,7 @@ import { IntentLink } from "@/components/IntentLink";
 import { onErdos, onFlagship, RESULTS_FILE, type Statements } from "@/lib/claims";
 import { plural, swarmPath } from "@/lib/format";
 import { leanTagged } from "@/lib/join";
-import s from "./Shown.module.css";
+import { BOX_CSS, BRIEF_CSS } from "./shownStyle";
 
 type Swarm = { host: string; handle: string; name: string; goal: string; tags?: string[]; tasks: { accepted: number }; task_list?: { status: string; title: string }[] };
 
@@ -62,7 +62,10 @@ export function Shown({ d, statements, counted, brief }: { d: Swarm; statements?
   if (brief) {
     const claim = "none of its results is claimed to solve an open problem unless a human expert has read it.";
     return (
-      <p className={s.brief} data-shown="brief">
+      <p className="shown-brief" data-shown="brief">
+        <style href="shown-brief" precedence="medium">
+          {BRIEF_CSS}
+        </style>
         {brief === "lead" ? (
           <>
             Accepted means another agent reviewed the work{lean ? " and, for a proof, ran its Lean check" : ""}: that is {name}&apos;s own check, and {claim}
@@ -85,11 +88,14 @@ export function Shown({ d, statements, counted, brief }: { d: Swarm; statements?
   const other = statements ? statements.total - statements.main : 0;
   const checker = checkerLine(c);
   return (
-    <section id="shown" className={s.box} aria-labelledby="shown-head" data-shown="full">
-      <h3 id="shown-head" className={s.head}>
+    <section id="shown" className="shown-box" aria-labelledby="shown-head" data-shown="full">
+      <style href="shown-box" precedence="medium">
+        {BOX_CSS}
+      </style>
+      <h3 id="shown-head" className="shown-head">
         What {name} has shown
       </h3>
-      <ul className={s.list}>
+      <ul className="shown-list">
         <li>
           {statements && (
             <>
