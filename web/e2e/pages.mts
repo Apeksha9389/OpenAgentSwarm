@@ -1556,7 +1556,7 @@ async function docsFlag(p: Tab) {
   await row.getByRole("link", { name: "--allow-create" }).click();
   await expect(p).toHaveURL(/#flag-allow-create$/);
   await expect.poll(() => p.evaluate(() => document.querySelector(":target")?.id), "the flag is the page's target").toBe("flag-allow-create");
-  await expect(p.getByRole("button", { name: /^Copy example \d of oas host$/ }), "each example has its copy button").toHaveCount(3);
+  await expect(p.getByRole("button", { name: /^Copy example \d of oas host$/ }), "each example has its copy button").toHaveCount(4);
   for (const text of await p.locator('a[href="#flag-allow-create"]').allTextContents())
     expect(text, "a flag named in the text links the flag and its value, not the sentence's stop").toMatch(/^--allow-create(=false)?$/);
 }

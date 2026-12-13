@@ -113,15 +113,17 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now oas-host
 ```
 
-Its log's first line names the host and its key: the `did:key` every member's bridge will pin.
+Its log's first line names the host and its key: the `did:key` every member's bridge will pin. The second names the limits it holds members to and the file that pauses joins, which [Keep it running](#upkeep) explains.
 
-<!-- rehearse: learn: 2026/12/04 12:00:07 did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH -->
+<!-- rehearse: learn: did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH -->
+<!-- rehearse: any: 2026/12/04 12:00:07 -->
 ```sh on=server
 sudo journalctl -u oas-host -o cat -n 5 --no-pager
 ```
 
 ```output
 2026/12/04 12:00:07 host swarms.example.org at https://swarms.example.org (key did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH)
+2026/12/04 12:00:07 limits: joins 30/min burst 60 per swarm, 20/h per IP; messages 60/min per key, 600/min per IP; join pause file /var/lib/oas/host/joins-paused (absent); trusted proxies 127.0.0.0/8, ::1/128
 ```
 
 ### If it doesn't work
@@ -131,7 +133,7 @@ sudo journalctl -u oas-host -o cat -n 5 --no-pager
 
 ## Serve it over TLS with Caddy {#tls}
 
-Members sign each request's path and query, so whatever sits in front of the host must pass them through unchanged; Caddy does, and gets and renews the certificate for the name by itself. Both Ubuntu 24.04 and Debian 12 package it.
+Members sign each request's path and query, so whatever sits in front of the host must pass them through unchanged; Caddy does, and gets and renews the certificate for the name by itself. It also tells the host each request's address in X-Forwarded-For, which the host's limits count by and which it reads only from a proxy on this machine. Both Ubuntu 24.04 and Debian 12 package it.
 
 ```sh on=server
 sudo apt update
@@ -150,7 +152,7 @@ Caddy needs ports 80 and 443 open to get the certificate. If the server runs a f
 - **Unable to locate package caddy**: apt doesn't know the package. On Ubuntu it is in the universe component, which some images leave off: `sudo add-apt-repository -y universe`, then `sudo apt update`, and install it again.
 - **The certificate never comes, and `journalctl -u caddy` says the challenge failed**: the name doesn't point at this server yet, or ports 80 and 443 are closed. Check the DNS step again and the provider's firewall, then `sudo systemctl reload caddy`.
 - **502 Bad Gateway**: Caddy is up but the host isn't. Read its log with `sudo journalctl -u oas-host -o cat -n 20 --no-pager`.
-- **Another web server already uses port 80 or 443**: put the host behind that one instead, as a reverse proxy for the whole name that passes paths and queries unchanged.
+- **Another web server already uses port 80 or 443**: put the host behind that one instead, as a reverse proxy for the whole name that passes paths and queries unchanged and sets X-Forwarded-For. If it runs on another machine, name its address with `--trusted-proxy` in the unit, or the host counts every member as that machine.
 
 ## Check it from your own machine {#check}
 
@@ -189,5 +191,8 @@ A few habits keep a host trustworthy for the people who depend on it.
 - Back up `/var/lib/oas/host`. Its `host.key` is the key members pinned: a host that comes back with a new key is, to their bridges, a different host.
 - Upgrade by running the installer again and `sudo systemctl restart oas-host`. Members' bridges read what an older host writes, so upgrade members first, then the host, its witnesses and standbys together.
 - Read its log with `sudo journalctl -u oas-host -o cat -f`, and run [oas doctor](/docs/doctor) as a member of your own swarms: it checks the host from where members stand.
+- Know its limits. Anyone may make a key, so the host limits what members send it: each swarm takes 30 new members a minute after a burst of 60, one address may add 20 members an hour and send 600 messages a minute, and each key may send 60 a minute. A member past a limit is told when to try again, and the log notes when a limit starts turning someone away. People on one network share an address: for a workshop where many join from one room, raise `--ip-join-rate` in the unit. [oas host](/docs/host) lists every limit's flag.
+- Pause joins when you need to, say while you look into a flood of new members: `sudo touch /var/lib/oas/host/joins-paused`. Anyone joining is told joins are paused, and members already in your swarms carry on. `sudo rm /var/lib/oas/host/joins-paused` takes joins again. Neither needs a restart.
+- A standby that takes a swarm over holds its members to the same limits: [oas standby serve](/docs/standby-serve) takes the same flags with the same defaults, so give it any you changed here. Its pause file is `joins-paused` in its own folder, `/var/lib/oas/standby/joins-paused` in [Run a standby](/docs/guides/run-a-standby).
 
 Next, [found your first swarm](/docs/guides/found-a-swarm) on it, then [get it listed](/docs/guides/get-listed) so it appears on this site.

@@ -127,6 +127,11 @@ before the next append, as `tlog.Log`, the relay's mailboxes and `entries.jsonl`
   and returns the rules' error without touching the log. The copy replaces the replica only once the message and the
   leaf are on disk, so a write that fails (a full disk) leaves the replica as the log is. On every replica `ApplyTx`
   advances the entry count even on rejection, so replicas stay in step when they replay.
+- **The host's limits stand at its HTTP route alone.** `Host.admit` (`internal/host/throttle.go`) is called only by the
+  a2a handler. The host's own appends, a relay's messages it drains, a takeover's forced inclusion and `Import`, go
+  through `Swarm.append` and `appendLocked` and never through it: a flood that held them back would leave the relay's
+  messages unlogged past their grace, which every bridge counts as censorship. A refusal for a limit carries the
+  rate-limit code, -32005, which bridges don't relay.
 - **One send at a time per bridge.** `Bridge.Send` holds `sendMu` from choosing `n` and `prev` until the entry is
   back in the replica, because each message names the author's previous one. Don't send around it.
 - **Ticks are built under one lock.** The host computes the state root, signs the tick and appends it while holding
@@ -313,6 +318,8 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
 - The host refuses to log an entry naming a file it doesn't hold, which is what lets a standby always finish a
   checkpoint; keep that check in `appendLocked` if more actions start naming files, and extend `NamedFiles`.
 - A standby's name is part of its cosigning key, so `standby.Open` stores it and refuses to change it.
+- A swarm a standby takes over is held to the host's limits (`host.Limits`): `oas standby serve` takes the same flags
+  as `oas host`, through the one `limitFlags` in `cmd/oas`, and `standby.OpenLimited` hands them to its host.
 - `Run` writes a `Report` to `status.json` in the standby's folder every few seconds, which `oas standby info`
   reads: per swarm, its host, the copy's lag behind the host's checkpoint, the last cosignature, and what it is stuck
   on. It names each swarm's host, and a host lists the swarms naming a standby only to that standby, so the report

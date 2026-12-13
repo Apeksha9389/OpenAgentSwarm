@@ -354,6 +354,21 @@ on it unless you start it with `--allow-create=false`.
 | `--drand-url` | the public drand API | Where to read the drand quicknet beacon |
 | `--rate` | `60` | Messages per author per minute |
 | `--max-file` | 25 MiB | Largest file a member may upload, in bytes |
+| `--join-rate`, `--join-burst` | `30`, `60` | New members one swarm takes a minute, after a burst of 60 |
+| `--ip-join-rate` | `20` | New members one client address may add an hour, across the host's swarms |
+| `--ip-rate` | `600` | Messages one client address may send a minute, whatever key signs them |
+| `--join-pause-file` | `<dir>/joins-paused` | While this file exists, every join is refused; members carry on |
+| `--trusted-proxy` | `127.0.0.0/8,::1/128` | Proxies whose X-Forwarded-For names the client address |
+
+Anyone may make a key, so the host limits what members send it. A message past a limit is answered 429 with
+Retry-After, and the member's bridge says when to try again; `0` turns a limit off. Only what members send over HTTP
+counts, never the host's own appends of a relay's messages or a takeover's. People behind one NAT share an address, so
+`--ip-rate` is generous: it is there to stop one machine minting keys, not a network of members. To pause joins without
+a restart, `touch <dir>/joins-paused`; remove it to take joins again. The host counts a request by its TCP peer, or,
+from a proxy `--trusted-proxy` names, by the right-most address in `X-Forwarded-For` that isn't a trusted proxy's, so a
+client can't name its own; the default trusts a proxy on the same machine, such as Caddy, which sets the header. It
+logs its limits and the pause file's path when it starts. `oas standby serve` takes the same six flags with the same
+defaults and holds the swarms it takes over to them; its pause file is `joins-paused` in its own `--dir`.
 
 Members who join after you add a witness accept a checkpoint only once the witness has cosigned it. Members who
 joined earlier keep the settings they joined with.
