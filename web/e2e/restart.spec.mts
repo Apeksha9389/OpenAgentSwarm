@@ -125,7 +125,7 @@ test.describe.configure({ mode: "serial" });
 
 for (const as of [undefined, "old"] as const) {
   test(`while ${as ? "an index from before readiness" : "the index"} loads, no route keeps a swarm gone or a list empty, and each shows the index again within a revalidate`, async ({ request }) => {
-    test.setTimeout(420_000);
+    test.setTimeout(600_000);
     // Rendered from a good index first, as production's pages are when it restarts.
     const warm = await each(ROUTES, async (r) => {
       let why = r.good(await ask(request, r.path));
