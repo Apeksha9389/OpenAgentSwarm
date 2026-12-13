@@ -91,3 +91,19 @@ for (const s of STATES) {
     }
   });
 }
+
+/** The week across swarms, told from every swarm's days: on this index none of their timelines answer, so its render
+ * after the build's must throw and the build's be served, never a quiet week or a week of swarms left out. The build's
+ * render is older than the page's half minute, so the first ask regenerates it and the next ones are served what that
+ * left. */
+test("the week keeps its last render while the swarms' days can't be read", async ({ request }, info) => {
+  test.skip(info.project.name !== "desktop", "what the server serves is the same at every size");
+  for (let i = 0; i < 3; i++) {
+    const res = await request.get("/this-week");
+    const body = await res.text();
+    expect(res.status(), "the week answers").toBe(200);
+    expect(body, "the week isn't told from swarms it couldn't read").not.toMatch(/A quiet week|Part of the week can.t be read/);
+    expect(body, "the week is the one read before").toContain("Swarm by swarm");
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+});

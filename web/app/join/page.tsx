@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { JoinFlow } from "@/components/join/JoinFlow";
 import { getSwarm, getSwarms } from "@/lib/api";
+import { shownAcross } from "@/lib/standing";
 import { joinSwarm } from "@/lib/join";
 import type { Summary } from "@/lib/types";
 import { crumbs, JsonLd } from "@/lib/jsonld";
@@ -35,7 +36,7 @@ export default async function Join() {
   const password = list.ok ? list.data.filter((x) => x.join !== "open").map((x) => joinSwarm(x)) : [];
   const swarms = open.map((x, i) => {
     const d = details[i];
-    return joinSwarm(x, d?.ok ? d.data : undefined);
+    return joinSwarm(x, d?.ok ? shownAcross(d.data) : undefined);
   });
   return (
     <div className="wrap">

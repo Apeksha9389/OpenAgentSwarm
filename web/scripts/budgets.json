@@ -77,7 +77,9 @@
     "/run": 148,
     "/_not-found": 147,
     "/this-week": 148,
-    "/accessibility": 148
+    "/accessibility": 148,
+    "/hidden/[what]": 147,
+    "/embed/hidden": 148
   },
   "css": {
     "/s/[host]/[handle]/tasks/[task]": 30,
@@ -156,6 +158,8 @@
     "/s/[host]/[handle]/governance": 20,
     "/run": 17,
     "/_not-found": 17,
-    "/accessibility": 19
+    "/accessibility": 19,
+    "/hidden/[what]": 17,
+    "/embed/hidden": 18
   }
 }
