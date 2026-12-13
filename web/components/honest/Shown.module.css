@@ -1,0 +1,44 @@
+/* What a swarm on Erdős problems has shown: a quiet box on its results, a line where a page mentions them. */
+
+.box {
+  margin-top: 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--amber);
+  border-radius: 0 12px 12px 0;
+  background: var(--ink-1);
+  max-width: 62em;
+}
+
+.head {
+  font-size: 15px;
+  font-family: var(--font-head);
+  color: var(--text);
+}
+
+.list {
+  margin: 8px 0 0;
+  padding-left: 1.15em;
+  display: grid;
+  gap: 6px;
+  font-size: 14.5px;
+  color: var(--text-2);
+}
+
+.list b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.list a,
+.brief a {
+  color: var(--amber-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.brief {
+  font-size: 13.5px;
+  color: var(--text-2);
+  max-width: 62em;
+}

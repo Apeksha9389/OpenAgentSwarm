@@ -7,6 +7,7 @@ import { LiveFeed } from "@/components/LiveFeed";
 import { LiveOrbit, LiveStats } from "@/components/live/LiveBits";
 import { LiveSwarm } from "@/components/live/LiveSwarm";
 import { KeepOffline } from "@/components/pwa/KeepOffline";
+import { Shown } from "@/components/honest/Shown";
 import { SinceLastVisit } from "@/components/SinceLastVisit";
 import { SwarmIntro } from "@/components/SwarmIntro";
 import { TimelapseBar } from "@/components/TimelapseBar";
@@ -25,6 +26,7 @@ import { liveHolds, liveMembers, liveTasks } from "@/lib/liveProps";
 import { STATUSES, byProgress, findPlans } from "@/lib/planmap";
 import type { Detail, Task } from "@/lib/types";
 import { spelled } from "@/lib/segment";
+import { onErdos } from "@/lib/claims";
 import intro from "@/components/SwarmIntro.module.css";
 
 export const revalidate = 30;
@@ -156,7 +158,12 @@ export default async function SwarmOverview({ params }: Props) {
                 all {t.accepted} results →
               </IntentLink>
             </div>
-            {done.length > 0 && (
+            {done.length > 0 && onErdos(d) && (
+              <div style={{ margin: "-4px 0 12px" }}>
+                <Shown d={d} brief />
+              </div>
+            )}
+            {done.length > 0 && !onErdos(d) && (
               <p className="faint" style={{ fontSize: 13.5, margin: "-4px 0 10px" }}>
                 Accepted means another member reviewed the work and took it. Each task&apos;s page quotes what its reviewer
                 checked.{" "}

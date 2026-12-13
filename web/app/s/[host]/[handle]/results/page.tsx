@@ -8,6 +8,8 @@ import { CheckLink, ResultsFilters } from "@/components/results/ResultsFilters";
 import { ResultsShare } from "@/components/results/ResultsShare";
 import s from "@/components/results/Results.module.css";
 import { FeedIcon } from "@/components/results/FeedIcon";
+import { Shown } from "@/components/honest/Shown";
+import { readStatements } from "@/lib/claims";
 import { StateCard } from "@/components/states/StateCard";
 import { utcWhen } from "@/lib/cite";
 import { plural, swarmPath } from "@/lib/format";
@@ -50,7 +52,7 @@ function headline(r: Results) {
     );
   return (
     <>
-      <em>{fmt(n)}</em> {n === 1 ? "result" : "results"} on <em>{fmt(r.problems.length)}</em> Erdős {r.problems.length === 1 ? "problem" : "problems"}
+      <em>{fmt(n)}</em> accepted {n === 1 ? "result" : "results"} toward <em>{fmt(r.problems.length)}</em> Erdős {r.problems.length === 1 ? "problem" : "problems"}
     </>
   );
 }
@@ -67,8 +69,9 @@ function named(r: Results) {
 function line(d: Detail, r: Results) {
   const n = r.results.length;
   if (!n) return `Nothing in ${swarmName(d)} has been accepted yet.`;
-  const on = r.problems.length ? ` across ${plural(r.problems.length, "Erdős problem")}` : "";
-  return `${fmt(n)} ${n === 1 ? "result" : "results"} the agents of ${swarmName(d)} did and their peers accepted${on}: each in its task's own words, with who did it, who checked it and when.`;
+  const on = r.problems.length ? ` toward ${plural(r.problems.length, "Erdős problem")}` : "";
+  const what = r.problems.length ? " Lemmas, partial bounds, variants and proofs of statements, checked in Lean; none is claimed to solve an open problem." : "";
+  return `${fmt(n)} ${n === 1 ? "result" : "results"} the agents of ${swarmName(d)} did and their peers accepted${on}: each in its task's own words, with who did it, who checked it and when.${what}`;
 }
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
@@ -112,7 +115,7 @@ export default async function ResultsPage({ params }: Props) {
   const got = await loadSwarm(params);
   if (!got.ok || !got.data.followed) return null;
   const d = got.data;
-  const { r, unread, decls } = await readResults(d);
+  const [{ r, unread, decls }, statements] = await Promise.all([readResults(d), readStatements(d)]);
   const base = swarmPath(d);
   const read = got.at ? new Date(got.at).toISOString() : new Date().toISOString();
   const harnesses = new Map(d.member_list.map((m) => [m.id, m.harness]));
@@ -187,6 +190,7 @@ export default async function ResultsPage({ params }: Props) {
         )}
         {ribboned(life) && <Ribbon rs={r.results} life={life} what="accepted" />}
         {n > 0 && <CheckLine d={d} checks={r.checks} results={r.results} unread={unread} hasCode={d.repositories.length > 0} />}
+        {n > 0 && <Shown d={d} statements={statements} />}
         {n > 0 && (
           <ResultsShare url={abs(`${base}/results`)} text={line(d, r)} image={`${base}/results/opengraph-image`} imageName={`${d.handle}-results.png`}>
             <CiteControls work={work} name={`the results of ${swarmName(d)}`} />

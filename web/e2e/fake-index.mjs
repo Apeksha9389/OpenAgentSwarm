@@ -899,6 +899,7 @@ export function build(now = new Date(), { scale = false } = {}) {
     const head = s.repo.head;
     const top = { repo: s.repo.name, ref: ref || head, head, path };
     if (s.summary.handle === "big" && NAV.has(path)) return { ...top, type: "blob", blob: { path, size: NAV.get(path).length, text: NAV.get(path) } };
+    if (s.summary.handle === "big" && path === RESULTS_LEAN.path) return { ...top, type: "blob", blob: { path, size: RESULTS_LEAN.text.length, text: RESULTS_LEAN.text } };
     if (REVIEW.texts.has(path)) {
       const text = REVIEW.texts.get(path);
       return { ...top, type: "blob", blob: { path, size: text.length, text } };
@@ -988,6 +989,36 @@ const DESCRIBED = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta
 const UNCREDITED = { ...DESCRIBED, paths: Object.fromEntries(Object.entries(DESCRIBED.paths).filter(([p]) => !PROVENANCE.test(p.replace(/\{(\w+)\}/g, "x")))) };
 
 export const ARRIVAL = { swarm: "newborn", id: "cc-new-arrival", afterMs: 1500, idleMs: 90_000 };
+
+/**
+ * Big's results file, as erdos keeps one (ErdosSwarm/Results.lean, one theorem per Formal Conjectures statement): three
+ * of its six statements are a problem's main statement, one of them disproved, and three are a variant, a part and a
+ * statement named after a paper of 1955, which isn't problem 1955's. It isn't in the file list, so no count changes.
+ */
+export const RESULTS_LEAN = {
+  path: "ErdosSwarm/Results.lean",
+  total: 6,
+  main: 3,
+  disproved: 1,
+  text: [
+    "import ErdosSwarm.Erdos1",
+    "",
+    "/-! Each theorem takes its statement verbatim: `theorem erdos_1 : type_of% @<upstream name> := …` -/",
+    "",
+    "namespace ErdosSwarm.Results",
+    "",
+    "theorem erdos_1 : type_of% @Erdos1.erdos_1 := ErdosSwarm.Erdos1.main",
+    "theorem erdos_1_variants_weak : type_of% @_root_.Erdos1.erdos_1.variants.weak := ErdosSwarm.Erdos1.weak",
+    "theorem erdos_2 : type_of% @_root_.Erdos2.erdos_2 := ErdosSwarm.Erdos2.main",
+    "theorem erdos_3_parts_i : type_of% @Erdos3.erdos_3.parts.i := ErdosSwarm.Erdos3.part_i",
+    "theorem not_erdos_4 : ¬ (type_of% @Erdos4.erdos_4) := ErdosSwarm.Erdos4.counterexample",
+    "theorem erdos_36_lower : type_of% @Erdos36.minimum_overlap.variants.lower.erdos_1955 := ErdosSwarm.Erdos36.lower",
+    "theorem erdos_1_again : type_of% @Erdos1.erdos_1 := ErdosSwarm.Erdos1.main",
+    "",
+    "end ErdosSwarm.Results",
+    "",
+  ].join("\n"),
+};
 
 /** On big, a member and a task the lists name whose own reads answer 503, and a declaration whose definition the index
  * fails to read (500), so its page has nothing to show. */
