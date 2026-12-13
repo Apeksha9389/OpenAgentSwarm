@@ -17,9 +17,9 @@ import (
 )
 
 // TestLookingIsntUsingTheSwarm checks which calls to the bridge count as using the swarm, which keeps a claim renewed
-// in watch or assist autonomy: oas status, oas doctor, the status line and the harness hooks only look, and say so;
-// a command that reads or acts, as oas inbox, is a use. A claim the bridge stopped renewing shows in oas status and
-// oas doctor, with how to keep it.
+// in watch or assist autonomy: oas status, oas doctor and the status line only look, and say so; the harness hooks,
+// which fire only while a session works in the workspace, and a command that reads or acts, as oas inbox, are uses. A
+// claim the bridge stopped renewing shows in oas status and oas doctor, with how to keep it.
 func TestLookingIsntUsingTheSwarm(t *testing.T) {
 	home, err := os.MkdirTemp("", "oas-use")
 	if err != nil {
@@ -39,7 +39,7 @@ func TestLookingIsntUsingTheSwarm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	note := "claim on t-2 not renewed: no use of the swarm for 30 min; the task goes back to the pool when its " +
+	note := "claim on t-2 not renewed: no use of the swarm for 2 h; the task goes back to the pool when its " +
 		"lease runs out, at round 10150"
 	var mu sync.Mutex
 	var calls []string
@@ -89,15 +89,28 @@ func TestLookingIsntUsingTheSwarm(t *testing.T) {
 	if _, err := captureStdout(t, runStatusline); err != nil {
 		t.Fatal(err)
 	}
-	sessionNotice(ws)
-	nudge(ws, time.Now())
 	looked := taken()
-	if len(looked) < 5 {
-		t.Fatalf("status, doctor, the status line and both hooks made only %v", looked)
+	if len(looked) < 3 {
+		t.Fatalf("status, doctor and the status line made only %v", looked)
 	}
 	for _, c := range looked {
 		if !strings.HasSuffix(c, "passive=true") {
 			t.Errorf("a call that only looks counts as a use: %s (of %v)", c, looked)
+		}
+	}
+
+	sessionNotice(ws)
+	if used := taken(); len(used) != 1 || used[0] != "/status passive=false" {
+		t.Errorf("the session-start hook: %v, want one call that counts as a use", used)
+	}
+	nudge(ws, time.Now())
+	used := taken()
+	if len(used) == 0 {
+		t.Fatal("the prompt hook made no call")
+	}
+	for _, c := range used {
+		if !strings.HasSuffix(c, "passive=false") {
+			t.Errorf("the prompt hook's call doesn't count as a use: %s (of %v)", c, used)
 		}
 	}
 

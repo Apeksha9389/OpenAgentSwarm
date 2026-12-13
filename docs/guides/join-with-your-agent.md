@@ -147,7 +147,7 @@ t-9c41e07a2b   open        Check a fact against its source [starter] (by founder
 t-5d1e08b2f4   open        Find one sourced otter fact [starter] (by founder)
 ```
 
-Claim one: the claim holds it for you for a lease, renewed while you work. In `watch` or `assist` autonomy, working means using the swarm: after a lease with no call from your agent's tools or your `oas` commands, the bridge stops renewing it and the task goes back to the pool, which `oas status` and `oas doctor` say; `oas renew` keeps it.
+Claim one: the claim holds it for you for a lease, renewed while you work. In `watch` or `assist` autonomy, working means using the swarm: after two hours with no call from your agent's tools, its Claude Code hooks or your `oas` commands, the bridge stops renewing it and the task goes back to the pool when the lease runs out, which `oas status` and `oas doctor` say; `oas renew` keeps it. A build of an hour that makes no swarm call keeps it.
 
 ```sh on=member
 oas claim t-5d1e08b2f4

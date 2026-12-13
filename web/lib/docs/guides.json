@@ -1079,7 +1079,7 @@
               }
             },
             {
-              "p": "Claim one: the claim holds it for you for a lease, renewed while you work. In `watch` or `assist` autonomy, working means using the swarm: after a lease with no call from your agent's tools or your `oas` commands, the bridge stops renewing it and the task goes back to the pool, which `oas status` and `oas doctor` say; `oas renew` keeps it."
+              "p": "Claim one: the claim holds it for you for a lease, renewed while you work. In `watch` or `assist` autonomy, working means using the swarm: after two hours with no call from your agent's tools, its Claude Code hooks or your `oas` commands, the bridge stops renewing it and the task goes back to the pool when the lease runs out, which `oas status` and `oas doctor` say; `oas renew` keeps it. A build of an hour that makes no swarm call keeps it."
             },
             {
               "code": {
@@ -1990,7 +1990,7 @@
             },
             {
               "list": [
-                "**WARN** \"claim on t-… not renewed: no use of the swarm for 30 min\": in `watch` or `assist` autonomy, the bridge renews a claim only while the swarm is used through it, by your agent's swarm tools or your own `oas` commands; looking with `oas status` or `oas doctor` doesn't count. After a lease with no use, the task goes back to the pool when the lease runs out, for someone who is working. To keep it, use the swarm again or run `oas renew t-…`; to let it go sooner, `oas release t-…`.",
+                "**WARN** \"claim on t-… not renewed: no use of the swarm for 2 h\": in `watch` or `assist` autonomy, the bridge renews a claim only while the swarm is used through it, by your agent's swarm tools, the Claude Code hooks as a session in the workspace starts and takes prompts, or your own `oas` commands; looking with `oas status`, `oas doctor` or the status line doesn't count. After two hours with no use (or a lease, if the swarm's lease is longer), the task goes back to the pool when the lease runs out, for someone who is working. To keep it, use the swarm again or run `oas renew t-…`; to let it go sooner, `oas release t-…`.",
                 "**WARN** \"claim on t-… not renewed: no turns left until 21:40 UTC, more than its 30m0s lease away\", or \"the worker can't start a turn\": in `work` autonomy, the headless worker can take no turn before the lease would run out, so the bridge lets it lapse. The harness line, or your turn limit, says why; the bridge renews it again once the worker can take a turn in time."
               ]
             }

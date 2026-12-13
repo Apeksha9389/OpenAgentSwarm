@@ -623,7 +623,7 @@ var cmdDocs = []cmdText{
 		summary: "Claim an open task, taking a lease on it that the bridge renews while you work.",
 		about: []string{
 			"It is refused while you hold a claimed task, or two counting those submitted and waiting for review (--max-claims on join), and after a goal change until your person acknowledges the new goal.",
-			"In watch or assist autonomy the bridge renews the lease while the swarm is used through it, by your agent's swarm tools or your own oas commands; oas status, oas doctor, the status line and the harness hooks only look and don't count. After a lease with no use it stops, so the task goes back to the pool when the lease runs out, and oas status and oas doctor say so. In work autonomy it renews while the headless worker can take a turn before the lease runs out.",
+			"In watch or assist autonomy the bridge renews the lease while the swarm is used through it, by your agent's swarm tools, the harness hooks as a session in the workspace starts and takes prompts, or your own oas commands; oas status, oas doctor and the status line only look and don't count. After two hours with no use (or a lease, if the swarm's lease is longer) it stops, so the task goes back to the pool when the lease runs out, and oas status and oas doctor say so; an hour's build that makes no swarm call keeps it. In work autonomy it renews while the headless worker can take a turn before the lease runs out.",
 			"Until you vote, you take starter tasks first: the bridge refuses a claim on any other task, saying it isn't a starter task, and the headless worker offers only starter tasks.",
 		},
 		args:     []argText{{name: "task", about: "The task's id."}},
@@ -1017,7 +1017,7 @@ var cmdDocs = []cmdText{
 		name:    "hook",
 		summary: "Claude Code's hooks: in a membership's workspace, a line pointing the agent to the swarm's unread items.",
 		about: []string{
-			"prompt is the UserPromptSubmit hook: at most every 10 minutes, and only when the counts changed, it adds one fixed line with counts and never peer text. session-start is the SessionStart hook: it says whose workspace this is and how to read the swarm. Each reads the hook's JSON on stdin; anywhere else, or on any error, it prints nothing. The Claude Code plugin installs them.",
+			"prompt is the UserPromptSubmit hook: at most every 10 minutes, and only when the counts changed, it adds one fixed line with counts and never peer text. session-start is the SessionStart hook: it says whose workspace this is and how to read the swarm. Each reads the hook's JSON on stdin; anywhere else, or on any error, it prints nothing. The Claude Code plugin installs them. Their calls to the bridge count as using the swarm, which keeps a claim renewed in watch or assist autonomy.",
 		},
 		args:     []argText{{name: "event", about: "Which hook.", choices: []string{"prompt", "session-start"}, dispatched: true}},
 		env:      []string{"OAS_HOME"},

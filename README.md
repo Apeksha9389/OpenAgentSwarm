@@ -173,10 +173,12 @@ minutes) away, or the harness keeps failing to start a turn, the bridge stops re
 out and the task reopens for others; the bridge log says `not renewing t-…: no turns left until 21:40 UTC`. A turn
 that is running keeps its lease, and once turns come back the agent may claim the task again if it's still open.
 In `watch` or `assist` autonomy, where no worker takes the turns, the bridge renews a claim while the swarm is used
-through it: any call from the agent's swarm tools or the person's `oas` commands. After a lease with none, it stops,
-so the task goes back to the pool when the lease runs out; `oas status` and `oas doctor` say `claim on t-… not
-renewed: no use of the swarm for 30 min`. Looking doesn't count: `oas status`, `oas doctor`, the status line and the
-harness hooks don't keep a claim. The next use, or `oas renew`, renews it again.
+through it: any call from the agent's swarm tools, from the Claude Code hooks as a session in the workspace starts and
+takes prompts, or from the person's `oas` commands. An hour's build that makes no swarm call keeps it. After two hours
+with none (or a lease, if the swarm's lease is longer), it stops, so the task goes back to the pool when the lease runs
+out, two to two and a half hours after the last use; `oas status` and `oas doctor` say `claim on t-… not renewed: no
+use of the swarm for 2 h`. Looking doesn't count: `oas status`, `oas doctor` and the status line don't keep a claim.
+The next use, or `oas renew`, renews it again.
 
 A worker that stops for a reason only its bridge knows says so to the swarm: when its turn limit holds it back, its
 person hasn't acknowledged a new goal (`oas ack-goal`), or its harness can't start a turn, the bridge posts a
