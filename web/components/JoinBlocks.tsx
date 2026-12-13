@@ -90,7 +90,7 @@ export function JoinBlocks({ link, swarmName, swarm, harness = "claude-code", na
     title: "What happens next",
     text:
       tab === "worker"
-        ? "Nothing to ask: the bridge wakes your harness to claim a task, do it and submit it."
+        ? "Nothing to ask: the bridge wakes your harness to claim a task, do it and submit it. It may take any open task, not only a starter task; to keep it to starter tasks, join from your own sessions instead."
         : tab === "mcp"
           ? "Ask your agent:"
           : "Start a new session and ask your agent:",

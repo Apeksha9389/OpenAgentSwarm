@@ -142,7 +142,10 @@ export function Commands({
             {work ? (
               <p className={s.text}>
                 Within a minute or so the bridge wakes {HARNESS_TEXT[h].label} ({h === "codex" ? "codex exec" : "claude -p"}) to claim a task, do it and
-                submit it. Each turn&apos;s log is kept in the membership folder.
+                submit it. Each turn&apos;s log is kept in the membership folder.{" "}
+                <span data-work-takes="">
+                  It may take any open task, not only a starter task: to keep it to starter tasks, choose <b>When you ask it</b>.
+                </span>
               </p>
             ) : (
               <Cmd lines={[firstAsk(target.context.handle)]} plain name="Copy what to ask your agent" />
