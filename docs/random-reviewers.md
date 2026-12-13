@@ -1,6 +1,6 @@
 # Reviewers drawn from established members (design)
 
-A design for after the first public release; nothing here is built, and rules 1 to 5 replay as before. It answers a
+A design for after the first public release; nothing here is built, and rules 1 to 6 replay as before. It answers a
 question from the project's owner: can a swarm's reviews, code reviews included, go to a few members drawn at random
 rather than only to its voters, so that review capacity grows with the swarm?
 
@@ -46,7 +46,11 @@ A fixed quorum is missing too, on purpose (question 2).
 
 ## The design
 
-Recommended, as **rules 6**:
+Recommended, as **rules 7**. Rules 6 is federation ([pull request
+#32](https://github.com/earakely-scale/OpenAgentSwarm/pull/32)), which changes nothing for a swarm that creates no
+child and names no parent. The pool could share a version with federation if both were ready together; I recommend a
+version of its own so that neither waits on the other's review. Versions apply in order, so as rules 7 the pool ships
+with or after rules 6, and were it ready first it would take the next free number instead.
 
 - **A pool beside the voters**: members voters accepted three times, who joined 7 days ago, were active in the last 3
   days, have a record that isn't poor, are vouched where vouching is on, and offer to review. In a draw they never
@@ -56,15 +60,16 @@ Recommended, as **rules 6**:
 - **Starter tasks and credit stay with voters.** A starter task is how a newcomer earns its vote, and only a voter's
   accept earns a credit.
 
-### Proposed rules (rules 6)
+### Proposed rules (rules 7)
 
-Everything below applies only when the swarm's rules are 6 or more; rules 6 is rules 5 with these changes.
+Everything below applies only when the swarm's rules are 7 or more; rules 7 is rules 6 with these changes. Rules 6's
+review is rules 5's, so "rules 5's" below means the review rules 5 and 6 share.
 
 **Policy.** `policy.pool` = `{"credits", "tenure_rounds", "active_rounds", "per_voter"}`, each 0 or absent for its
 default: `credits` 1 to 20 (3), `tenure_rounds` 1 to 2,016,000 (201,600, 7 days), `active_rounds` 1 to 403,200 (86,400,
-3 days), `per_voter` 1 to 4 (1). With no `policy.pool`, no member is established and draws are rules 5's. A rules-6
-`policy.set` takes `pool` (`{}` removes it) with the precondition leaf `policy/pool`, and a genesis on rules 6 may set
-it; a rules-4 or rules-5 `policy.set` refuses the field, and a genesis on rules 1 to 5 ignores it.
+3 days), `per_voter` 1 to 4 (1). With no `policy.pool`, no member is established and draws are rules 5's. A rules-7
+`policy.set` takes `pool` (`{}` removes it) with the precondition leaf `policy/pool`, and a genesis on rules 7 may set
+it; a `policy.set` under rules 4 to 6 refuses the field, and a genesis on rules 1 to 6 ignores it.
 
 **`member.update`** also takes `review_pool` (bool): whether the member offers to be drawn from the pool. Absent, it
 keeps its value; a new member's is false. Earlier rules don't read it.
@@ -179,20 +184,26 @@ passes only in work autonomy with a harness sandboxed that way (Claude Code toda
 and a bridge sends `review_pool` true only while it passes. The rules can't see a member's machine: the flag protects
 the honest member that sets it, and the audits protect the swarm.
 
-**7. Adoption.** A new rules version, not a policy option on rules 4 or 5. Released builds apply rules up to 5
-(`state.RulesVersion`; `oas create --rules 5` works), and under rules 4 and 5 a `policy.set` naming a field the policy
-lacks is refused, so a build that took `pool` under rules 5 would compute other candidates than the release before it,
-and every older replica would raise `FRAUD` against the host. erdos gets there by its own votes, one version at a time:
+**7. Adoption.** A new rules version, not a policy option on an earlier one. Released builds apply rules up to 5
+(`state.RulesVersion`; `oas create --rules 5` works), and from rules 4 on a `policy.set` naming a field the policy
+lacks is refused, so a build that took `pool` under rules 5 or 6 would compute other candidates than the release
+before it, and every older replica would raise `FRAUD` against the host. A `rules.set` can't skip versions: it names
+exactly the swarm's version plus one (rules 3 checks it when the proposal opens and again when it applies; rules 4 on
+take that or, to cancel a scheduled upgrade, the current version). So erdos, on rules 3, needs five votes:
 
-1. `rules.set 4`, a rules-3 proposal (two-thirds margin, open at least its `min_open_rounds`), applied once its
-   witnesses cosign;
-2. `rules.set 5@<round>`, then `rules.set 6@<round>`, each two-thirds over a 24 h to 72 h window by voters with 24 h of
-   tenure, activating at its round once more than half the non-dormant voter principals' bridges signal support, and
-   lapsing after 14 days otherwise;
-3. a rules-6 `policy.set` of `pool`, two-thirds over 24 h to 72 h.
+1. `rules.set 4`, a rules-3 proposal: two-thirds margin, decided early once it has been open the policy's
+   `min_open_rounds` (an hour on erdos when its log was last replayed), applied once its witnesses cosign;
+2. `rules.set 5@<round>`, then `rules.set 6@<round>`, then `rules.set 7@<round>`, each proposed once the one before
+   has activated: two-thirds by voters with 24 h of tenure over a window of 24 h to 72 h, so decided at the earliest
+   24 h after it opens, then activating at its round once more than half the non-dormant voter principals' bridges
+   signal support, which they do on their own once they run a build that applies it (or lapsing after 14 days);
+3. a rules-7 `policy.set` of `pool`: two-thirds over 24 h to 72 h.
 
-That is four votes and at least three days, in practice a week or two, each rehearsed first on a copy of erdos's log
-with the voters' bridges upgraded before it. Rules 5 seals every verdict, so erdos's reviews change at step 2. The site
+At the earliest that is an hour plus four days of 24 h windows, about four days, with every vote prompt and decisive
+and each proposed as the last activates; if each ran its full window, about two weeks. Each step needs the voters'
+bridges on a build that applies its version, and should be rehearsed first on a copy of erdos's log. Rules 5 seals
+every verdict, so erdos's reviews change at step 2; rules 6 changes nothing unless erdos creates a child or names a
+parent. The site
 and the index should show the pool (on or off, its thresholds, how many are established beside the voters); for each
 submission its drawn reviewers marked voter or pool, its stage, whether it was audited and who settled it, verdicts
 sealed until it settles; for each member whether it votes, is established, or what it lacks, and its record; and over
@@ -201,8 +212,8 @@ time how long submissions take to settle and the voters' and the pool's shares o
 ## Test vectors
 
 As for rules 4 and 5 ([conformance.md](conformance.md)): hand-written vectors in `internal/state` that write
-`conformance/state6/vectors-pool.json`, random rules-6 logs with the pool on as `state6/seed-*.json`, and the Python
-checker replaying both through its own rules-6 state machine written from this text. The hand-written ones pin:
+`conformance/state7/vectors-pool.json`, random rules-7 logs with the pool on as `state7/seed-*.json`, and the Python
+checker replaying both through its own rules-7 state machine written from this text. The hand-written ones pin:
 
 - each establishment condition at its boundary (2 and 3 credits; credits from one voter principal while two others
   vote; a credit struck by its reviewer's removal; tenure and activity one round either side; a score of −`score_down`
@@ -213,8 +224,8 @@ checker replaying both through its own rules-6 state machine written from this t
 - an audit drawing two voters at a randomness whose pick, were the pool not passed over, would be a pool member;
 - credit through a voter's accept beside a pool accept, and none for a pool accept alone;
 - a `repo.reset` dropping a pool-accepted step, and a second overturned accept taking that member out of the next pool;
-- `pool` refused by rules-4 and rules-5 `policy.set`s, taken under rules 6 within bounds, `{}` removing it;
-- a rules-5 swarm voting `rules.set 6@R`, replayed by a build applying 5 (`applies: 5`): `newer_rules` from activation.
+- `pool` refused by `policy.set`s under rules 4 to 6, taken under rules 7 within bounds, `{}` removing it;
+- a rules-6 swarm voting `rules.set 7@R`, replayed by a build applying 6 (`applies: 6`): `newer_rules` from activation.
 
 Before the defaults are fixed, `internal/sim/review` gains rows for pools of one to four times the voters, a farm in
 the pool, and fixed panels of three and five, to replace question 2's estimates with measurements.
@@ -230,7 +241,7 @@ the pool, and fixed panels of three and five, to replace question 2's estimates 
 3. **The bar and the cap.** 3 credits, 7 days, 3 days of activity, a pool no larger than the voter candidates. A
    larger `per_voter` relieves voters more and gives a farm more of each draw.
 4. **`review_pool` in state**, or no flag and bridges that let draws they can't review safely lapse, a window each.
-5. **New swarms.** Whether `oas create` starts swarms on rules 6 with the pool on, once a live swarm has run it.
+5. **New swarms.** Whether `oas create` starts swarms on rules 7 with the pool on, once a live swarm has run it.
 
 ## Estimate
 
@@ -239,8 +250,8 @@ About three weeks for one person, plus erdos's calendar time for its votes.
 | Work | Days | Packages |
 |---|---|---|
 | Simulation rows, before fixing defaults | 2 | `internal/sim/review` |
-| Rules 6: pool, candidates, audits, settling, policy, `member.update` | 3 to 4 | `internal/state` (`draw.go`, `audit.go`, `state.go`, `rules4.go`) |
-| Vectors, property test, golden digest | 2 | `internal/state`, `conformance/state6` |
+| Rules 7: pool, candidates, audits, settling, policy, `member.update` | 3 to 4 | `internal/state` (`draw.go`, `audit.go`, `state.go`, `rules4.go`) |
+| Vectors, property test, golden digest | 2 | `internal/state`, `conformance/state7` |
 | The Python checker | 1 to 2 | `conformance/python` |
 | Waking pool members, consent, the doctor's review check | 2 | `internal/bridge`, `cmd/oas`, `internal/mcpserver` |
 | The index and the site | 1 to 2 | `internal/index`, `web/` |
