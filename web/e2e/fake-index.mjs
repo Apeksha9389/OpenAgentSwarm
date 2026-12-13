@@ -47,7 +47,9 @@
  * it's up. Under /launch/v1 it is the current index on launch day (e2e/fake-launch.mjs): newcomers on newborn, and a
  * member, an entry and a swarm the launch mode's hide list hides. Point a site at
  * http://127.0.0.1:<port>/503, /old, /noblame, /partial, /restart or /launch to see one.
- * GET /_count says how many requests reached it, by endpoint; --tick <ms> gives big a new event that often, for a load
+ * GET /_count says how many requests reached it, by endpoint, and with ?urls=1 the addresses the newest asked for and
+ * the headers they came with. GET /_gzip?path=<path> has it gzip its answers at that path, to a reader that takes gzip,
+ * as an index behind a compressing proxy does; /_gzip alone stops it. --tick <ms> gives big a new event that often, for a load
  * test (scripts/load.mjs) or to watch a page follow it. --scale (or FAKE_INDEX_SCALE=1) adds huge, a swarm ten times
  * erdos (e2e/fake-scale.mjs), whose 60,000-entry log is kept under .e2e/scale/ between runs.
  *
@@ -56,6 +58,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { gzipSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fakeGithub, githubAnswer } from "./fake-github.mjs";
@@ -1495,7 +1498,10 @@ function search(data, s, q) {
   const lang = q.get("lang") ?? "";
   const prefix = (q.get("path") ?? "").replace(/^\/+/, "");
   const cursor = q.get("cursor") ?? "";
-  const limit = Math.min(Number(q.get("limit")) || 20, 50);
+  const asked = q.get("limit") ?? "";
+  // As the index's serveSearch: a limit it can't read as a number from 1 is refused, before anything is searched.
+  if (asked && !(/^[+-]?\d+$/.test(asked) && Number(asked) >= 1)) return [400, "limit is a number of hits from 1"];
+  const limit = Math.min(Number(asked) || 20, 50);
   if (!ts.length) return [400, "q needs a word to find"];
   // Newborn's index is from before declarations, which knew three kinds.
   const older = s.summary.handle === "newborn";
@@ -1735,6 +1741,9 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
   let counts = new Map();
   let total = 0;
   let since = Date.now();
+  /** The newest addresses asked for, with what each request said of encodings, cookies, keys and its client. */
+  let asked = [];
+  const gzipped = new Set();
   const server = createServer((req, res) => {
     if (dated) res.setHeader("Date", dated);
     if (req.method !== "GET" && req.method !== "HEAD") {
@@ -1750,9 +1759,16 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
       return;
     }
     if (req.url?.startsWith("/_count")) {
-      const out = JSON.stringify({ total, since, now: Date.now(), endpoints: Object.fromEntries(counts), made });
-      if (req.url.includes("reset=1")) [counts, total, since] = [new Map(), 0, Date.now()];
+      const out = JSON.stringify({ total, since, now: Date.now(), endpoints: Object.fromEntries(counts), made, ...(req.url.includes("urls=1") ? { urls: asked } : {}) });
+      if (req.url.includes("reset=1")) [counts, total, since, asked] = [new Map(), 0, Date.now(), []];
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(out);
+      return;
+    }
+    if (req.url?.startsWith("/_gzip")) {
+      const path = new URL(req.url, "http://index").searchParams.get("path");
+      if (path) gzipped.add(path);
+      else gzipped.clear();
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify({ gzipped: [...gzipped] }));
       return;
     }
     if (req.url?.startsWith("/_embedder?")) {
@@ -1793,6 +1809,9 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
     const endpoint = endpointOf(req.url ?? "/");
     counts.set(endpoint, (counts.get(endpoint) ?? 0) + 1);
     total++;
+    const h = req.headers;
+    asked.push({ url: req.url, headers: { "accept-encoding": h["accept-encoding"], cookie: h.cookie, authorization: h.authorization, "user-agent": h["user-agent"], "x-forwarded-for": h["x-forwarded-for"], "accept-language": h["accept-language"] } });
+    if (asked.length > 2000) asked = asked.slice(-1000);
     const reply = () => {
       let status, body, headers;
       try {
@@ -1802,15 +1821,18 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
       }
       if (body && typeof body === "object" && "stream" in body) return stream(res, body.stream, req);
       const text = typeof body === "string" ? body + "\n" : JSON.stringify(body);
+      const zip = gzipped.has(new URL(req.url ?? "/", "http://index").pathname) && /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""));
+      const sent = zip ? gzipSync(text) : text;
       res.writeHead(status, {
         "Content-Type": typeof body === "string" ? "text/plain; charset=utf-8" : "application/json",
-        "Content-Length": Buffer.byteLength(text),
+        "Content-Length": Buffer.byteLength(sent),
+        ...(zip ? { "Content-Encoding": "gzip", Vary: "Accept-Encoding" } : {}),
         "Access-Control-Allow-Origin": "*",
         // As Go's http.Error, a failure says nothing of how long to keep it.
         ...(status < 500 ? { "Cache-Control": "public, max-age=5" } : {}),
         ...headers,
       });
-      res.end(req.method === "HEAD" ? undefined : text);
+      res.end(req.method === "HEAD" ? undefined : sent);
     };
     if (PARTIAL_LATE.path.test(new URL(req.url ?? "/", "http://index").pathname)) setTimeout(reply, PARTIAL_LATE.ms);
     else reply();
