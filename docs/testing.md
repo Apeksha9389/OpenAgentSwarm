@@ -693,7 +693,9 @@ go build -o oas-load ./cmd/oas-load
 oas-load --swarm http://host:8080/s/loadtest --members 8 --prefix vm1 --duration 4m
 ```
 
-Run one per machine with distinct `--prefix` values, give the host a high `--rate`, and kill things while it runs.
+Run one per machine with distinct `--prefix` values, give the host a high `--rate`, turn its joins and per-address
+limits off (`--join-rate 0 --ip-join-rate 0 --ip-rate 0`, since every member a machine runs shares its address), and
+kill things while it runs.
 `--until` (a unix time) stops several machines together, `--join-par` joins that many members at once, and
 `--pause-min`/`--pause-max` set how long a member waits between actions (0.3 to 1.5 s by default). `--lead` takes the
 membership folder of a member allowed to create tasks, the founder's with its bridge stopped (`oas stop`), and keeps

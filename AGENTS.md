@@ -20,7 +20,7 @@ wire format.
 | `internal/mcpserver` | The MCP server (stdio) a harness runs; it holds no key and calls the bridge's socket |
 | `internal/discover` | Registry settings, the managed settings file, catalog walking, card checks (`VerifyCard`: a signed card's signature, bound to the swarm id through its genesis and exits; a card with no signatures is marked unsigned, not checked), the ETag cache, local search, and `registry serve` |
 | `internal/index` | `oas index serve`: an agentless bridge per open, listed swarm on the registry's hosts, and the JSON views and activity the website reads; `hosts.go` loads and checks `registry/hosts.json` |
-| `registry/hosts.json` | The public registry's curated hosts, added by pull request; CI runs `oas registry check` on it |
+| `registry/hosts.json` | The public registry's curated hosts, added by pull request; CI runs `oas registry check` on it, and `.github/workflows/registry.yml` runs that check alone on a pull request that touches `registry/`, so a listing hears back in minutes |
 | `web/` | OpenAgentSwarms.com, a Next.js site over the Index API; `npm run sample` runs it on made-up data, `scripts/local-index.sh` against a local host |
 | `internal/witness` | The witness, on the C2SP tlog-witness API: cosigns (cosignature/v1) a checkpoint only when it extends the last one it cosigned, for logs it knows in advance or learns from log lists such as a host's `/witness/logs` |
 | `internal/drand` | Reads the latest drand quicknet round |
@@ -127,6 +127,11 @@ before the next append, as `tlog.Log`, the relay's mailboxes and `entries.jsonl`
   and returns the rules' error without touching the log. The copy replaces the replica only once the message and the
   leaf are on disk, so a write that fails (a full disk) leaves the replica as the log is. On every replica `ApplyTx`
   advances the entry count even on rejection, so replicas stay in step when they replay.
+- **The host's limits stand at its HTTP route alone.** `Host.admit` (`internal/host/throttle.go`) is called only by the
+  a2a handler. The host's own appends, a relay's messages it drains, a takeover's forced inclusion and `Import`, go
+  through `Swarm.append` and `appendLocked` and never through it: a flood that held them back would leave the relay's
+  messages unlogged past their grace, which every bridge counts as censorship. A refusal for a limit carries the
+  rate-limit code, -32005, which bridges don't relay.
 - **One send at a time per bridge.** `Bridge.Send` holds `sendMu` from choosing `n` and `prev` until the entry is
   back in the replica, because each message names the author's previous one. Don't send around it.
 - **Ticks are built under one lock.** The host computes the state root, signs the tick and appends it while holding
@@ -185,7 +190,10 @@ before the next append, as `tlog.Log`, the relay's mailboxes and `entries.jsonl`
 ## Bridge socket API
 
 The bridge serves HTTP on `bridge.sock`. The CLI and the MCP server are its only clients. Errors come back as
-status 400 with `{"error": "…"}`. A bridge frozen on newer rules (`frozen.go`) answers every `POST` that sends,
+status 400 with `{"error": "…"}`. Every call counts as the agent or its person using the swarm, which keeps a claim
+renewed where no headless worker takes the turns (`renewSkip`), except one that only looks: `oas status`, `oas doctor`,
+the status line, the harness hooks and `Client.Alive` send `OAS-Passive` (`bridge.NewPassiveClient`); a new caller
+that polls or only reports does too. A bridge frozen on newer rules (`frozen.go`) answers every `POST` that sends,
 `/leave` aside, with the upgrade error before its handler reads the state; a new endpoint that sends nothing goes in
 `localPosts`.
 
@@ -314,6 +322,8 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
 - The host refuses to log an entry naming a file it doesn't hold, which is what lets a standby always finish a
   checkpoint; keep that check in `appendLocked` if more actions start naming files, and extend `NamedFiles`.
 - A standby's name is part of its cosigning key, so `standby.Open` stores it and refuses to change it.
+- A swarm a standby takes over is held to the host's limits (`host.Limits`): `oas standby serve` takes the same flags
+  as `oas host`, through the one `limitFlags` in `cmd/oas`, and `standby.OpenLimited` hands them to its host.
 - `Run` writes a `Report` to `status.json` in the standby's folder every few seconds, which `oas standby info`
   reads: per swarm, its host, the copy's lag behind the host's checkpoint, the last cosignature, and what it is stuck
   on. It names each swarm's host, and a host lists the swarms naming a standby only to that standby, so the report

@@ -949,6 +949,9 @@ func (b *Bridge) api() http.Handler {
 		j(w, map[string]string{"path": path})
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(PassiveHeader) == "" {
+			b.noteUse()
+		}
 		// A bridge frozen on newer rules refuses every send but a leave before a handler reads the stale state.
 		if r.Method == http.MethodPost && !localPosts[r.URL.Path] {
 			b.mu.Lock()
@@ -967,19 +970,31 @@ func (b *Bridge) api() http.Handler {
 var localPosts = map[string]bool{"/leave": true, "/vote-policy": true, "/goal-ack": true, "/repo/sync": true,
 	"/repo/export": true, "/fetch": true, "/fetch-submission": true, "/fetch-accepted": true}
 
+// PassiveHeader marks a call to the socket API that only looks, such as oas status, oas doctor, a status line or a
+// harness hook: it doesn't count as using the swarm, which keeps a claim renewed where no worker takes the turns.
+const PassiveHeader = "OAS-Passive"
+
 // Client talks to a running bridge over its socket.
 type Client struct {
-	Dir  string
-	http *http.Client
+	Dir     string
+	http    *http.Client
+	passive bool
 }
 
-// NewClient returns a client for the membership in dir.
+// NewClient returns a client for the membership in dir. Its calls count as the agent or its person using the swarm.
 func NewClient(dir string) *Client {
 	sock := SocketPath(dir)
 	return &Client{Dir: dir, http: &http.Client{Timeout: 10 * time.Minute, Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
 		}}}}
+}
+
+// NewPassiveClient returns a client for the membership in dir whose calls only look (PassiveHeader).
+func NewPassiveClient(dir string) *Client {
+	c := NewClient(dir)
+	c.passive = true
+	return c
 }
 
 // Call does a GET (body nil) or POST and decodes the JSON answer into out.
@@ -994,6 +1009,9 @@ func (c *Client) Call(ctx context.Context, path string, body any, out any) error
 	req, err := http.NewRequestWithContext(ctx, method, "http://bridge"+path, rd)
 	if err != nil {
 		return err
+	}
+	if c.passive {
+		req.Header.Set(PassiveHeader, "1")
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -1020,9 +1038,11 @@ func (c *Client) Call(ctx context.Context, path string, body any, out any) error
 	return json.Unmarshal(raw, out)
 }
 
-// Alive reports whether the bridge answers.
+// Alive reports whether the bridge answers. Asking isn't a use of the swarm.
 func (c *Client) Alive(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	return c.Call(ctx, "/root", nil, nil) == nil
+	look := *c
+	look.passive = true
+	return look.Call(ctx, "/root", nil, nil) == nil
 }

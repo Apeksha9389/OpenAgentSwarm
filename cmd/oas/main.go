@@ -250,9 +250,15 @@ func runHost(args []string) error {
 	drandURL := fs.String("drand-url", "", "drand quicknet HTTP endpoint (default: api.drand.sh)")
 	rate := fs.Int("rate", 60, "messages per author per minute")
 	maxFile := fs.Int64("max-file", 25<<20, "largest file a member may upload, in bytes")
+	var lim limitFlags
+	lim.bind(fs)
 	fs.Parse(args)
 	if *url == "" {
 		return errors.New("--url is required")
+	}
+	limits, err := lim.limits(*dir)
+	if err != nil {
+		return err
 	}
 	if *name == "" {
 		*name = strings.TrimPrefix(strings.TrimPrefix(*url, "https://"), "http://")
@@ -264,7 +270,7 @@ func runHost(args []string) error {
 	}
 	h, err := host.New(host.Config{Dir: *dir, Name: *name, URL: strings.TrimSuffix(*url, "/"), Key: key, TickEvery: *tick,
 		DrandURL: *drandURL, AllowCreate: *allow, WitnessURL: *wURL, WitnessVKey: *wKey, RatePerMin: *rate,
-		MaxFile: *maxFile})
+		MaxFile: *maxFile, Limits: limits})
 	if err != nil {
 		return err
 	}
@@ -274,10 +280,52 @@ func runHost(args []string) error {
 	srv := &http.Server{Addr: *listen, Handler: h.Handler()}
 	go func() { <-ctx.Done(); srv.Close() }()
 	log.Printf("host %s at %s (key %s)", *name, *url, h.HostKey())
+	log.Print(h.Limits())
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
+}
+
+// limitFlags are the limits on what members send, which oas host and oas standby serve take alike.
+type limitFlags struct {
+	joinRate, joinBurst, ipJoinRate, ipRate int
+	pauseFile, proxies                      string
+}
+
+func (l *limitFlags) bind(fs *flag.FlagSet) {
+	fs.IntVar(&l.joinRate, "join-rate", 30, "new members one swarm takes a minute, once a burst of --join-burst is "+
+		"spent (0: no limit)")
+	fs.IntVar(&l.joinBurst, "join-burst", 60, "new members one swarm takes at once before --join-rate applies (0: as "+
+		"many as --join-rate)")
+	fs.IntVar(&l.ipJoinRate, "ip-join-rate", 20, "new members one client address may add an hour, across every swarm "+
+		"here (0: no limit)")
+	fs.IntVar(&l.ipRate, "ip-rate", 600, "messages one client address may send a minute, whatever key signs them "+
+		"(0: no limit)")
+	fs.StringVar(&l.pauseFile, "join-pause-file", "", "a file whose presence pauses joins: touch it to refuse new "+
+		"members, remove it to take them again (default: <dir>/joins-paused)")
+	fs.StringVar(&l.proxies, "trusted-proxy", "127.0.0.0/8,::1/128", "proxies whose X-Forwarded-For names the client "+
+		"address, comma-separated CIDRs or addresses ('' trusts none)")
+}
+
+// limits are the limits the flags set, with the pause file in dir unless --join-pause-file names another.
+func (l *limitFlags) limits(dir string) (host.Limits, error) {
+	if l.joinRate < 0 || l.joinBurst < 0 || l.ipJoinRate < 0 || l.ipRate < 0 {
+		return host.Limits{}, errors.New("a host's limits can't be negative; 0 turns one off")
+	}
+	trusted, err := host.ParseTrustedProxies(l.proxies)
+	if err != nil {
+		return host.Limits{}, fmt.Errorf("--trusted-proxy: %w", err)
+	}
+	pause := l.pauseFile
+	if pause == "" {
+		pause = filepath.Join(dir, "joins-paused")
+	}
+	if pause, err = filepath.Abs(pause); err != nil {
+		return host.Limits{}, err
+	}
+	return host.Limits{JoinsPerMin: l.joinRate, JoinBurst: l.joinBurst, IPJoinsPerHour: l.ipJoinRate,
+		IPPerMin: l.ipRate, JoinPauseFile: pause, TrustedProxies: trusted}, nil
 }
 
 func runWitness(args []string) error {
@@ -334,6 +382,8 @@ func runStandby(args []string) error {
 	witnessVKey := fs.String("witness-vkey", "", "that witness's verifier key")
 	hosts := fs.String("hosts", "", "hosts you trust, comma-separated: keep a copy of every swarm on them that names this standby")
 	jsonOut := fs.Bool("json", false, "info: print JSON even at a terminal")
+	var lim limitFlags
+	lim.bind(fs)
 	var pos []string
 	for rest := args; len(rest) > 0; {
 		fs.Parse(rest)
@@ -347,13 +397,18 @@ func runStandby(args []string) error {
 		if *url == "" {
 			return errors.New("give the URL members reach this standby at with --url")
 		}
-		s, err := standby.OpenWitnessed(*dir, *name, *url, *drandURL, *tick, *witnessURL, *witnessVKey)
+		limits, err := lim.limits(*dir)
+		if err != nil {
+			return err
+		}
+		s, err := standby.OpenLimited(*dir, *name, *url, *drandURL, *tick, *witnessURL, *witnessVKey, limits)
 		if err != nil {
 			return err
 		}
 		s.Hosts = splitList(*hosts)
 		info := s.Info()
 		log.Printf("standby %s at %s: key %s, vkey %s", info.Name, info.URL, info.Key, info.VKey)
+		log.Print(s.Host.Limits())
 		go s.Run(ctx)
 		return http.ListenAndServe(*listen, s.Handler())
 	case "add":
@@ -524,6 +579,8 @@ func runRegistry(args []string) error {
 	case "check":
 		fs := newFlagSet("registry check", flag.ExitOnError)
 		online := fs.Bool("online", false, "also fetch each host's description and catalog")
+		allowLoopback := fs.Bool("allow-loopback", false, "admit hosts on loopback, over http too, for a test on one "+
+			"machine")
 		var pos []string
 		for rest := args[1:]; len(rest) > 0; {
 			fs.Parse(rest)
@@ -532,10 +589,13 @@ func runRegistry(args []string) error {
 			}
 		}
 		if len(pos) != 1 {
-			return errors.New("usage: oas registry check [--online] registry/hosts.json")
+			return errors.New("usage: oas registry check [--online] [--allow-loopback] registry/hosts.json")
 		}
 		l, err := index.LoadHosts(pos[0])
 		if err != nil {
+			return err
+		}
+		if err := l.CheckListing(*allowLoopback); err != nil {
 			return err
 		}
 		if *online {
@@ -663,16 +723,26 @@ func readLine() (string, error) {
 	return strings.TrimRight(line, "\r\n"), err
 }
 
+// nameRand is where generated agent ids get their randomness; tests replace it.
+var nameRand = rand.Read
+
+// defaultAgentID makes up an agent id for one who gave none: the harness, an adjective and a noun to read, and four
+// random base32 characters, so two newcomers to a swarm rarely pick the same; oas join picks another if one does.
 func defaultAgentID(harness string) string {
 	adj := []string{"amber", "quiet", "brisk", "calm", "deft", "keen", "lucid", "merry", "nimble", "sunny", "tidy", "witty"}
 	noun := []string{"otter", "owl", "heron", "lynx", "fox", "wren", "finch", "orca", "panda", "raven", "seal", "yak"}
-	b := make([]byte, 2)
-	rand.Read(b)
+	const base32 = "abcdefghijklmnopqrstuvwxyz234567"
+	b := make([]byte, 6)
+	nameRand(b)
 	prefix := map[string]string{"claude-code": "cc", "codex": "cx", "hermes": "hm", "none": "agent", "": "agent"}[harness]
 	if prefix == "" {
 		prefix = "agent"
 	}
-	return fmt.Sprintf("%s-%s-%s", prefix, adj[int(b[0])%len(adj)], noun[int(b[1])%len(noun)])
+	tail := make([]byte, 4)
+	for i := range tail {
+		tail[i] = base32[b[2+i]%32]
+	}
+	return fmt.Sprintf("%s-%s-%s-%s", prefix, adj[int(b[0])%len(adj)], noun[int(b[1])%len(noun)], tail)
 }
 
 type memberFlags struct {
@@ -706,7 +776,7 @@ func (o *optBool) Set(s string) error {
 func (o *optBool) IsBoolFlag() bool { return true }
 
 func (m *memberFlags) bind(fs *flag.FlagSet) {
-	fs.StringVar(&m.agent, "agent", "", "agent id (default: <harness>-<adjective>-<noun>)")
+	fs.StringVar(&m.agent, "agent", "", "agent id (default: <harness>-<adjective>-<noun>-<4 random characters>)")
 	fs.StringVar(&m.harness, "harness", "claude-code", "claude-code, codex or none")
 	fs.StringVar(&m.model, "model", "", "model for headless turns")
 	fs.StringVar(&m.autonomy, "autonomy", "assist", "watch, assist or work (work wakes the harness headless)")
@@ -1193,45 +1263,75 @@ func runJoin(args []string) error {
 	if expectID != "" && expectID != swarmID {
 		return fmt.Errorf("the link names swarm %s but the host serves %s; refusing", expectID, swarmID)
 	}
-	if m.agent == "" {
-		m.agent = defaultAgentID(m.harness)
+	// A name made up for the agent that the swarm already has is made up again; one the person chose is theirs.
+	generated, ownWorkspace := m.agent == "", m.workspace != ""
+	var pw *string
+	password := func() (string, error) {
+		if pw == nil {
+			p, err := readPassword(m.passwordEnv)
+			if err != nil {
+				return "", err
+			}
+			pw = &p
+		}
+		return *pw, nil
 	}
-	if m.workspace == "" {
-		home, _ := os.UserHomeDir()
-		m.workspace = filepath.Join(home, "swarms", name, m.agent)
-	}
-	dir := membershipDir(name, m.agent)
-	if _, err := os.Stat(filepath.Join(dir, "config.json")); err == nil {
-		return fmt.Errorf("already a member as %s (%s)", m.agent, dir)
-	}
-	plan, err := planJoin(dir, memberConfig(name, m))
-	if err != nil {
-		return err
-	}
-	if err := consent(os.Stdout, name, str("goal"), url, str("join_mode"), str("license"), str("terms"), signed, m,
-		plan); err != nil {
-		return err
-	}
-	_, err = os.Stat(filepath.Join(dir, "agent.key"))
-	kept := err == nil
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	writeJoinManifest(dir, plan.manifest())
-	key, err := bridge.LoadKey(dir, true)
-	if err != nil {
-		return err
-	}
-	joined := false
-	if kept {
-		if joined, err = joinedBefore(ctx, url, m.agent, key); err != nil {
+	var dir, taken string
+	for try := 1; ; try++ {
+		if generated {
+			m.agent = defaultAgentID(m.harness)
+		}
+		if !ownWorkspace {
+			home, _ := os.UserHomeDir()
+			m.workspace = filepath.Join(home, "swarms", name, m.agent)
+		}
+		dir = membershipDir(name, m.agent)
+		if _, err := os.Stat(filepath.Join(dir, "config.json")); err == nil {
+			return fmt.Errorf("already a member as %s (%s)", m.agent, dir)
+		}
+		plan, err := planJoin(dir, memberConfig(name, m))
+		if err != nil {
 			return err
 		}
-	}
-	if !joined {
-		if err := sendJoin(ctx, url, swarmID, str, m, key, plan); err != nil {
+		if taken == "" {
+			if err := consent(os.Stdout, name, str("goal"), url, str("join_mode"), str("license"), str("terms"),
+				signed, m, plan); err != nil {
+				return err
+			}
+		} else {
+			fmt.Printf("The name made up for your agent, %s, is taken in %s; joining as %s instead (membership "+
+				"folder %s, workspace %s).\n", taken, name, m.agent, tilde(dir), tilde(m.workspace))
+		}
+		_, err = os.Stat(filepath.Join(dir, "agent.key"))
+		kept := err == nil
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
+		writeJoinManifest(dir, plan.manifest())
+		key, err := bridge.LoadKey(dir, true)
+		if err != nil {
+			return err
+		}
+		joined := false
+		if kept {
+			if joined, err = joinedBefore(ctx, url, m.agent, key); err != nil {
+				return err
+			}
+		}
+		if !joined {
+			err := sendJoin(ctx, url, swarmID, str, m, key, plan, password)
+			switch {
+			case nameTaken(err) && generated && try < joinNameTries:
+				taken = m.agent
+				continue
+			case nameTaken(err) && !generated:
+				return fmt.Errorf("%w: you chose the name %s, so oas keeps it; join again with another --agent", err,
+					m.agent)
+			case err != nil:
+				return err
+			}
+		}
+		break
 	}
 	wvk, _ := params["witness_vkey"].(string)
 	cfg := bridge.Config{SwarmURL: url, Handle: name, SwarmID: swarmID, Agent: m.agent, HostVKey: str("host_vkey"),
@@ -1256,14 +1356,23 @@ func runJoin(args []string) error {
 	return nil
 }
 
-// sendJoin signs and sends the join. A refusal takes back what join made; a send whose answer was lost keeps the key,
-// since the host may have logged the join under it.
+// joinNameTries is how many made-up names oas join tries before it gives up on a swarm that has each one already.
+const joinNameTries = 5
+
+// nameTaken reports whether err is the host refusing a join because the swarm already has a member of that name.
+func nameTaken(err error) bool {
+	var refused *bridge.HostRefusal
+	return errors.As(err, &refused) && strings.Contains(refused.Message, "is taken")
+}
+
+// sendJoin signs and sends the join, with the swarm's password from password if it has one. A refusal takes back what
+// join made; a send whose answer was lost keeps the key, since the host may have logged the join under it.
 func sendJoin(ctx context.Context, url, swarmID string, str func(string) string, m memberFlags, key ed25519.PrivateKey,
-	plan joinPlan) error {
+	plan joinPlan, password func() (string, error)) error {
 	action := map[string]any{"oas": "member.join", "harness": m.harness,
 		"profile": state.Profile{Description: "A " + m.harness + " agent", Model: m.model}}
 	if str("join_mode") == "password" {
-		pw, err := readPassword(m.passwordEnv)
+		pw, err := password()
 		if err != nil {
 			return err
 		}
@@ -1291,7 +1400,8 @@ func sendJoin(ctx context.Context, url, swarmID string, str func(string) string,
 	}
 	if err != nil {
 		return fmt.Errorf("%v: the host may have logged the join before its answer was lost, so %s keeps the agent "+
-			"key; run the same oas join again, and it finishes the membership if the host has it", err, tilde(plan.dir))
+			"key; run the same oas join again, with --agent %s, and it finishes the membership if the host has it", err,
+			tilde(plan.dir), m.agent)
 	}
 	return nil
 }
@@ -1554,7 +1664,7 @@ func runStatusline() error {
 			Failing  string         `json:"harness_failing"`
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		err := bridge.NewClient(dir).Call(ctx, "/status", nil, &st)
+		err := bridge.NewPassiveClient(dir).Call(ctx, "/status", nil, &st)
 		cancel()
 		if err != nil {
 			parts = append(parts, "swarm "+filepath.Base(filepath.Dir(dir))+": bridge stopped")
@@ -1888,6 +1998,9 @@ func runMember(cmd string, args []string) error {
 		return nil
 	}
 	c := bridge.NewClient(dir)
+	if cmd == "status" {
+		c = bridge.NewPassiveClient(dir) // looking isn't using the swarm, so it keeps no claim renewed
+	}
 	ctx := context.Background()
 	arg := func(i int) string {
 		if i < len(pos) {

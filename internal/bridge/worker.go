@@ -742,7 +742,7 @@ func (b *Bridge) nextTurnAt() time.Time {
 // noTurnWithin says why this membership's worker can take no turn within d, or is empty: when it can, while a turn
 // runs, and when no worker takes its turns, as in watch or assist autonomy, where a person does.
 func (b *Bridge) noTurnWithin(d time.Duration) string {
-	if b.cfg.Autonomy != "work" || b.cfg.Harness == "" || b.cfg.Harness == "none" || !b.turnEndsAt().IsZero() {
+	if !b.cfg.Headless() || !b.turnEndsAt().IsZero() {
 		return ""
 	}
 	if h := b.HarnessFailing(); h != "" {
@@ -754,9 +754,34 @@ func (b *Bridge) noTurnWithin(d time.Duration) string {
 	return ""
 }
 
+// renewSkip says why the bridge doesn't renew this agent's claim, whose lease is lease long, or is empty when it
+// does. A worker that can take no turn before the lease would run out lets it lapse; so does a membership no worker
+// drives, as in watch or assist autonomy, once neither its agent nor its person has used the swarm through the bridge
+// for a lease. Either way the task goes back to the pool rather than wait on an agent that isn't working on it. Safe
+// to call with b.mu held.
+func (b *Bridge) renewSkip(lease time.Duration) string {
+	if !b.cfg.Headless() {
+		if time.Since(b.usedAt()) < lease {
+			return ""
+		}
+		return "no use of the swarm for " + minutes(lease)
+	}
+	if why := b.noTurnWithin(lease); why != "" {
+		return fmt.Sprintf("%s, more than its %s lease away", why, lease)
+	}
+	return ""
+}
+
+// minutes writes d as a person reads a lease: "30 min".
+func minutes(d time.Duration) string {
+	if d < time.Minute {
+		return d.String()
+	}
+	return fmt.Sprintf("%d min", int(d.Round(time.Minute)/time.Minute))
+}
+
 // renewDue is this agent's claim whose lease is due for renewal, if any, and why the bridge doesn't renew it, if it
-// doesn't: a worker that can take no turn before the lease would run out lets it, so the task reopens for others
-// rather than waiting on an agent that can't work on it.
+// doesn't (renewSkip).
 func (b *Bridge) renewDue() (task, skip string) {
 	b.mu.Lock()
 	for _, tk := range b.st.Tasks {
@@ -769,9 +794,8 @@ func (b *Bridge) renewDue() (task, skip string) {
 	if task == "" {
 		return "", ""
 	}
-	if why := b.noTurnWithin(lease); why != "" {
-		return task, fmt.Sprintf("%s, more than its %s lease away; the lease runs out and the task reopens for others",
-			why, lease)
+	if why := b.renewSkip(lease); why != "" {
+		return task, why + "; the lease runs out and the task reopens for others"
 	}
 	return task, ""
 }
