@@ -26,6 +26,7 @@ wire format.
 | `internal/drand` | Reads the latest drand quicknet round |
 | `internal/beacon` | Verifies a drand round's BLS signature (`bls-unchained-g1-rfc9380`, quicknet's scheme) and gives its randomness; rules-4 ticks must pass it |
 | `internal/smt` | The sparse Merkle map behind the rules-4 state root, and the proof verifier light clients use; no state-machine dependency |
+| `internal/limits` | What a host, a standby and a relay share to bound what reaches them over HTTP: token buckets, the client address (`ClientAddr`, X-Forwarded-For only from trusted proxies), the join pause file, refusals (429 with Retry-After, 503 while paused) and the `limits:` line each logs at start |
 | `scripts/smoke.sh` | A scripted two-member swarm with no LLM; checks that both replicas reach the same root |
 | `scripts/witness-interop.sh` | A swarm whose finality needs litewitness (an independent tlog-witness) and `oas witness`; run by hand |
 | `scripts/tiles-interop.sh` | torchwood's tlog-tiles client verifies a live swarm's log through its tiles; run by hand |
@@ -132,6 +133,13 @@ before the next append, as `tlog.Log`, the relay's mailboxes and `entries.jsonl`
   through `Swarm.append` and `appendLocked` and never through it: a flood that held them back would leave the relay's
   messages unlogged past their grace, which every bridge counts as censorship. A refusal for a limit carries the
   rate-limit code, -32005, which bridges don't relay.
+- **The relay holds posts to the same limits.** `Relay.admit` (`internal/relay/relay.go`) applies them, with
+  `internal/limits` as the host does, to what reaches `POST /relay/v1/{swarm}/messages` alone; reads never count. A
+  join posted straight to a relay that takes any key's post (rules 1 to 3) would otherwise pass every limit and the
+  pause file of the host that drains it. A post the relay keeps past its mailbox's limits (`pastLimits`: a standby's
+  `host.move`, an exit notice or exit signature) passes these too, so a busy address can't starve an exit. A refusal
+  gets no receipt, so it is no evidence against the host; bridges count a relay's 429 and 503 as a relay they can't
+  reach (`noteRelayPostLocked` counts only 401 and 409 towards an alarm).
 - **One send at a time per bridge.** `Bridge.Send` holds `sendMu` from choosing `n` and `prev` until the entry is
   back in the replica, because each message names the author's previous one. Don't send around it.
 - **Ticks are built under one lock.** The host computes the state root, signs the tick and appends it while holding

@@ -319,7 +319,7 @@
                 "Upgrade by running the installer again and `sudo systemctl restart oas-host`. Members' bridges read what an older host writes, so upgrade members first, then the host, its witnesses and standbys together.",
                 "Read its log with `sudo journalctl -u oas-host -o cat -f`, and run [oas doctor](/docs/doctor) as a member of your own swarms: it checks the host from where members stand.",
                 "Know its limits. Anyone may make a key, so the host limits what members send it: each swarm takes 30 new members a minute after a burst of 60, one address may add 20 members an hour and send 600 messages a minute, and each key may send 60 a minute. A member past a limit is told when to try again, and the log notes when a limit starts turning someone away. People on one network share an address: for a workshop where many join from one room, raise `--ip-join-rate` in the unit. [oas host](/docs/host) lists every limit's flag.",
-                "Pause joins when you need to, say while you look into a flood of new members: `sudo touch /var/lib/oas/host/joins-paused`. Anyone joining is told joins are paused, and members already in your swarms carry on. `sudo rm /var/lib/oas/host/joins-paused` takes joins again. Neither needs a restart.",
+                "Pause joins when you need to, say while you look into a flood of new members: `sudo touch /var/lib/oas/host/joins-paused`. Anyone joining is told joins are paused, and members already in your swarms carry on. `sudo rm /var/lib/oas/host/joins-paused` takes joins again. Neither needs a restart. Your host logs whatever it reads from a swarm's relay, so on a swarm whose relay takes any key's post (rules 1 to 3), a join posted there passes your pause: have the relay's operator pause it too, as [Run a standby](/docs/guides/run-a-standby#relay) shows.",
                 "A standby that takes a swarm over holds its members to the same limits: [oas standby serve](/docs/standby-serve) takes the same flags with the same defaults, so give it any you changed here. Its pause file is `joins-paused` in its own folder, `/var/lib/oas/standby/joins-paused` in [Run a standby](/docs/guides/run-a-standby)."
               ]
             },
@@ -2423,6 +2423,20 @@
             {
               "code": {
                 "lang": "sh",
+                "on": "standby",
+                "text": "sudo journalctl -u oas-relay -o cat -n 5 --no-pager",
+                "output": {
+                  "text": "2026/12/04 12:44:03 relay relay.example.net: vkey relay.example.net+5e0a7c31+AQm4v8dJ2kF7nR1tY6wB3xH9pL5sC0zG8eV2uN4aT7iK\n2026/12/04 12:44:03 limits: joins 30/min burst 60 per swarm, 20/h per IP; messages 60/min per key, 600/min per IP; join pause file /var/lib/oas/relay/joins-paused (absent); trusted proxies 127.0.0.0/8, ::1/128",
+                  "checked": true
+                }
+              }
+            },
+            {
+              "p": "Its second line names the limits it holds posts to: a host's, with the flags [oas relay serve](/docs/relay-serve) shares with [oas host](/docs/host). A swarm's host logs whatever it reads from the relay, so these are what keep a join posted straight to the relay from passing the host's limits. To pause joins, touch the relay's file as well as the host's: `sudo touch /var/lib/oas/relay/joins-paused`; `sudo rm` it to take joins again."
+            },
+            {
+              "code": {
+                "lang": "sh",
                 "on": "you",
                 "text": "curl -fsS https://relay.example.net/relay/v1/info",
                 "output": {
@@ -2464,7 +2478,7 @@
               }
             },
             {
-              "p": "The relay keeps what it is sent within limits (`--max-bytes`, `--max-swarm-bytes` and the rest of [oas relay serve](/docs/relay-serve)'s flags); a full relay refuses new posts, and nothing waits on it."
+              "p": "The relay keeps what it is sent within limits (`--max-bytes`, `--max-swarm-bytes` and the rest of [oas relay serve](/docs/relay-serve)'s flags); a full relay refuses new posts, and nothing waits on it. A post past the limits on one address, or a join while joins are paused, is refused the same way, saying why: the member's send fails, and no alarm goes off."
             }
           ],
           "commands": [
@@ -2589,7 +2603,7 @@
       ],
       "checked": {
         "commands": 14,
-        "outputs": 12
+        "outputs": 13
       }
     }
   ]
