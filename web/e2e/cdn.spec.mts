@@ -129,9 +129,14 @@ test("values the index reads the same are given one spelling: a host's case, a p
   await asked(true);
   for (const p of slashes) expect((await request.get(`${files}?path=${p}`)).status(), p).toBe(200);
   expect((await request.get(`/v1/lookup?handle=big&host=${HOST.toUpperCase()}`)).status()).toBe(200);
-  const urls = new Set((await asked()).map((a) => a.url));
-  expect([...urls].filter((u) => u.startsWith(files)), "five spellings of a file: the CDN keeps one copy for them all").toEqual([`${files}?path=README.md`]);
-  expect([...urls].filter((u) => u.startsWith("/v1/lookup")), "a host in capitals asks the index the one address").toEqual([lookup]);
+  // The other workers' pages read the index meanwhile, newborn's files and swarms by host and handle in the site's own
+  // spellings: these reads' other spellings would reach it as a file's name between slashes or a host in capitals.
+  const urls = [...new Set((await asked()).map((a) => a.url))];
+  const param = (u: string, name: string) => new URL(u, "http://index").searchParams.get(name) ?? "";
+  expect(urls, "five spellings of a file: the CDN keeps one copy for them all").toContain(`${files}?path=README.md`);
+  expect(urls.filter((u) => u.startsWith(files) && param(u, "path").includes("README") && param(u, "path") !== "README.md")).toEqual([]);
+  expect(urls, "a host in capitals asks the index the one address").toContain(lookup);
+  expect(urls.filter((u) => u.startsWith("/v1/lookup") && /[A-Z]/.test(param(u, "host")))).toEqual([]);
 });
 
 test("the index is asked with nothing of the visitor's", async ({ request }) => {
