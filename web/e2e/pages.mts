@@ -121,6 +121,9 @@ export type Row = {
   allow?: RegExp;
   /** Text it must show. */
   says?: RegExp;
+  /** Where it opens and what it must show, asked as the test runs: a row whose day or week may have ended since the
+   * suite was listed (`ended`). */
+  now?: (path: string) => { path?: string; says?: RegExp };
   lacks?: RegExp;
   url?: RegExp;
   storage?: Record<string, string>;
@@ -567,6 +570,45 @@ async function paletteDeclarations(p: Tab) {
 
 /** What today's page says on an index older than the timeline its days are told from. */
 const TODAY_OLD = /Today can't be told from this index yet[\s\S]*See its story/;
+/** Every part of a busy day's report: today's, so far, and a day's that has ended. */
+const TODAY_TOLD = /Today's results[\s\S]*Accepted[\s\S]*by the problem each names[\s\S]*New declarations[\s\S]*Debates[\s\S]*Who did what[\s\S]*Today so far, against yesterday[\s\S]*Open and waiting now/;
+const DAY_TOLD = /The day's results[\s\S]*Accepted[\s\S]*by the problem each names[\s\S]*New declarations[\s\S]*Debates[\s\S]*Who did what[\s\S]*Against the day before[\s\S]*Open and waiting at midnight/;
+/** A week's report while the week goes on, and once it has ended. */
+const WEEK_TOLD = /Week \d+ of \d{4}[\s\S]*this week so far/;
+const WEEK_ENDED = /Week \d+ of \d{4}[\s\S]*Against the week before[\s\S]*Open and waiting as the week ended/;
+
+/** When the UTC day and the ISO week the fake index was built in end, which the rows name as today and this week. */
+function builtIn() {
+  const day = Math.floor(data.now.getTime() / 86_400_000) * 86_400_000;
+  return { day: day + 86_400_000, week: day + (7 - ((data.now.getUTCDay() + 6) % 7)) * 86_400_000 };
+}
+
+/**
+ * Whether a day or week that ends at `end` has ended for the site as a test runs, not as the suite was listed: a shard
+ * that runs past midnight UTC, or Monday's, finds the day and the week the fake index was built in over. Within two
+ * minutes of the end it may be told either way (undefined): a test that opened the page before the end may still be
+ * reading it after, and a page rendered before the end may be served for its revalidation (60 s) and the render after.
+ */
+function ended(end: number) {
+  const now = Date.now();
+  return now < end - 120_000 ? false : now > end + 120_000 ? true : undefined;
+}
+
+/** What a page must say as `ended` tells its day or week: while it goes on, once it has ended, or near its end, either. */
+const told = (gone: boolean | undefined, going: RegExp, went: RegExp) => (gone === false ? going : gone ? went : new RegExp(`${going.source}|${went.source}`));
+
+/**
+ * Big's busy day is the day the fake index was built in, and today's report while it is still today. Once a shard has
+ * run past midnight UTC, today is a day the index has nothing on, and the busy day's report is its dated page, told as a
+ * day gone by; near midnight, that page told either way.
+ */
+function busyDay(path: string) {
+  const gone = ended(builtIn().day);
+  return gone === false ? { says: TODAY_TOLD } : { path: path.replace(/\/today$/, `/days/${data.now.toISOString().slice(0, 10)}`), says: told(gone, TODAY_TOLD, DAY_TOLD) };
+}
+
+/** This week's report, the week the fake index was built in, told as ended once a shard has run past Monday 00:00 UTC. */
+const thisWeek = () => ({ says: told(ended(builtIn().week), WEEK_TOLD, WEEK_ENDED) });
 
 /** Who did what names its busiest agent in full at every width: a phone drops columns rather than cut a name. */
 async function namesWhole(p: Tab) {
@@ -3544,7 +3586,8 @@ export const PAGES: Row[] = [
     path: (s) => s.handle === "big" && `${s.base}/today`,
     landmark: h1(),
     slow: true,
-    says: old ? TODAY_OLD : /Today's results[\s\S]*Accepted[\s\S]*by the problem each names[\s\S]*New declarations[\s\S]*Debates[\s\S]*Who did what[\s\S]*Today so far, against yesterday[\s\S]*Open and waiting now/,
+    says: old ? TODAY_OLD : TODAY_TOLD,
+    now: old ? undefined : busyDay,
     act: old ? undefined : namesWhole,
   },
   {
@@ -3555,7 +3598,7 @@ export const PAGES: Row[] = [
     lacks: /Today's results/,
   },
   { name: "today's report of a newborn swarm", path: (s) => s.handle === "newborn" && `${s.base}/today`, landmark: h1(), says: old ? TODAY_OLD : /Who did what/ },
-  { name: "week", path: (s) => `${s.base}/weeks/${s.week}`, landmark: h1(), old: 404, slow: true, says: old ? undefined : /Week \d+ of \d{4}[\s\S]*this week so far/ },
+  { name: "week", path: (s) => `${s.base}/weeks/${s.week}`, landmark: h1(), old: 404, slow: true, says: old ? undefined : WEEK_TOLD, now: old ? undefined : thisWeek },
   {
     name: "a week gone by",
     path: (s) => !!s.lastWeek && `${s.base}/weeks/${s.lastWeek}`,

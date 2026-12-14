@@ -479,7 +479,9 @@ export function build(now = new Date(), { scale = false } = {}) {
         }
         if (st === "claimed") (w.working ??= []).push(tid);
       }
-      // A chain that would end after now happened earlier instead, so nothing is dated in the future.
+      // A chain that would end after now happened earlier instead, so nothing is dated in the future. Each such chain
+      // ends at now itself, accepts among them: big's today, and its week, hold results to tell even when the index is
+      // built at 00:00 UTC on a Monday (pages.mts's today's and week's reports).
       const over = cur.getTime() - NOW.getTime();
       if (over > 0) {
         const back = (s) => iso(new Date(Date.parse(s) - over));
