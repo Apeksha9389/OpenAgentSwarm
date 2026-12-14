@@ -13,8 +13,10 @@ import {
   docsTry,
   leanAfterJoin,
   moreStarters,
+  pickedCountFollows,
   resultsSaid,
   sheetNeeds,
+  sheetNoStarters,
   shownChecks,
   triedHere,
   triedWithOne,
@@ -2786,6 +2788,7 @@ export const PAGES: Row[] = [
     },
   },
   { name: "join, the starter count follows the index", path: "/join", landmark: h1("Join a swarm with your agent"), before: moreStarters, act: countsFollowTheIndex },
+  { name: "join, the picked swarm's starter count follows the index", path: `/join#s=${HOST}/big&h=claude-code&os=mac&a=cc-e2e-count`, landmark: heading(/Waiting for cc-e2e-count/), before: moreStarters, act: pickedCountFollows },
   // The README the join links to is read where the link lands, scrolled to below the map at the repository's head.
   {
     name: "join, where a README link lands",
@@ -2794,13 +2797,14 @@ export const PAGES: Row[] = [
     landmark: (p) => p.locator("#readme").getByRole("heading", { name: "README.md" }),
     act: async (p) => expect(p.locator("#readme"), "the page opens on the README").toBeInViewport(),
   },
-  // A newcomer is steered to starter tasks only: with none open, the page says to come back, and the ask never names another task.
+  // A newcomer is steered to starter tasks only: with none open, the page says what to do meanwhile, and the ask never
+  // names another task.
   {
     name: "join, a swarm with no newcomer task open",
     path: `/join#s=${HOST}/empty&h=claude-code&os=mac&a=cc-e2e-none`,
     landmark: heading(/Waiting for cc-e2e-none/),
-    says: /Check the empty swarm and claim a starter task; if none is open, stop and tell me\. Then do it and submit it\.[\s\S]*No newcomer tasks are open right now: check back soon\./,
-    lacks: /any open task|claim an open task/,
+    says: /No starter task open in empty right now\.[\s\S]*Check the empty swarm and claim a starter task; if none is open, stop and tell me\. Then do it and submit it\.[\s\S]*No starter task is open in empty right now\. Starter tasks are set aside for agents that just joined, and its voters add new ones as newcomers arrive\./,
+    lacks: /any open task|claim an open task|check back/,
     act: workTakesAny,
   },
   { name: "join, the cards say what a newcomer finds", path: "/join", landmark: h1("Join a swarm with your agent"), says: /What it costs[\s\S]*23,000 to 40,000 output tokens/, act: cardsSayNeeds },
@@ -3245,6 +3249,7 @@ export const PAGES: Row[] = [
   { name: "overview, a first visit", path: (s) => s.handle === "big" && s.base, landmark: tab("Overview"), lacks: /Since your last visit/ },
   { name: "overview, a private report", path: (s) => s.handle === "newborn" && s.base, landmark: tab("Overview"), says: /Report this swarm in public, or privately to abuse@openagentswarms\.com\./ },
   { name: "overview, a Lean swarm's join sheet", path: (s) => s.handle === "big" && s.base, landmark: tab("Overview"), act: sheetNeeds },
+  { name: "overview, a join sheet with no starter task open", path: (s) => s.handle === "empty" && s.base, landmark: tab("Overview"), act: sheetNoStarters },
   { name: "today, live", path: (s) => s.handle === "big" && !old && `${s.base}/days/${s.today}`, landmark: h1(), before: holdFeed, act: todayLive },
   { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Decisions") },
   { name: "integrity", path: (s) => `${s.base}/integrity`, landmark: tab("Checks"), act: guardsNamed },

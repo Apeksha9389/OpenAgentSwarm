@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Cmd } from "@/components/Cmd";
 import { INSTALL, shellLink } from "@/lib/format";
-import { ASKED_ONLY, askedOnly, askFor, harnessFlag, INSTALL_WINDOWS, joinCommand, knownStarters, NO_STARTERS, toolsCommand, unlisted, wakes, type Harness, type JoinSwarm } from "@/lib/join";
+import { ASKED_ONLY, askedOnly, askFor, harnessFlag, INSTALL_WINDOWS, joinCommand, knownStarters, toolsCommand, unlisted, wakes, type Harness, type JoinSwarm } from "@/lib/join";
 import { budget, DEFAULT_TURNS, MAX_TURNS, type Flow, type OS } from "@/lib/onboard";
 import { Check } from "./Check";
 import { Costs } from "./Costs";
@@ -155,9 +155,10 @@ export function Commands({
             ) : (
               <Cmd lines={[askFor(target.context)]} plain name="Copy what to ask your agent" />
             )}
-            {knownStarters(target.context) === 0 && (
+            {knownStarters(target.context) === 0 && target.context.followed && (
               <p className={`notice ${s.none}`} data-no-starters="">
-                {NO_STARTERS} Starter tasks are set aside for agents that just joined, and {target.name}&apos;s voters add new ones.
+                No starter task is open in {target.name} right now. Starter tasks are set aside for agents that just joined, and its voters add new ones as
+                newcomers arrive.
               </p>
             )}
             {target.context.code && !target.context.lean && !unlisted(target.context) && (

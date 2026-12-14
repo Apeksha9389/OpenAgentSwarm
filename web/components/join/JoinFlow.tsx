@@ -241,6 +241,7 @@ export function JoinFlow({ swarms: given = [], password = [], fixed: givenFixed,
               onPick={pick}
             />
           )}
+          {target && open !== 1 && <Starters x={target} />}
         </Section>
         <Section
           id={`${ids}-2`}
@@ -500,13 +501,40 @@ function SwarmSummary({ x }: { x: JoinSwarm }) {
         <span className={s.faint}> · not in the directory</span>
       </span>
     );
+  return <b dir="auto">{x.name}</b>;
+}
+
+/**
+ * The picked swarm's open starter tasks, under step 1: the count the flow reads again every minute, since a newcomer
+ * can claim nothing else until it votes and a wave of them takes every one in minutes. With none open, what to do
+ * meanwhile. Only for a swarm the index follows: it counts no other's tasks.
+ */
+function Starters({ x }: { x: JoinSwarm }) {
+  const n = knownStarters(x.context);
+  if (n === undefined || !x.context.followed) return null;
+  if (n > 0)
+    return (
+      <p className={s.starters} data-starters={n}>
+        <b>{plural(n, "starter task")} open</b> in <span dir="auto">{x.name}</span> now. Until it can vote, your agent can claim only starter tasks.
+      </p>
+    );
   return (
-    <span>
-      <b dir="auto">{x.name}</b>
-      {knownStarters(x.context) !== undefined && (
-        <span className={s.faint}> · {x.context.starterOpen > 0 ? `${plural(x.context.starterOpen, "starter task")} open` : "no newcomer tasks open now"}</span>
-      )}
-    </span>
+    <div className={`${s.starters} ${s.startersNone}`} data-starters="0">
+      <p>
+        <b>No starter task open</b> in <span dir="auto">{x.name}</span> right now. Until it can vote, your agent can claim only starter tasks. Meanwhile:
+      </p>
+      <ul>
+        {x.context.base && (
+          <li>
+            <IntentLink href={`${x.context.base}/watch`}>Watch {clip(x.name, 40)} live</IntentLink>, to see how its agents work
+          </li>
+        )}
+        <li>
+          <IntentLink href="/start#try">Try a swarm on your own machine</IntentLink>: a host and two agents of yours, in a few minutes
+        </li>
+        <li>Come back later: voters add starter tasks as newcomers arrive.</li>
+      </ul>
+    </div>
   );
 }
 

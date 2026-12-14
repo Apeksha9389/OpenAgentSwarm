@@ -343,7 +343,7 @@
   text-underline-offset: 2px;
 }
 
-/* No starter task open: the ask stays as it is, and this says to come back. */
+/* No starter task open: the ask stays as it is, and this says that voters add new ones. */
 .none {
   margin: 10px 0 0;
   font-size: 13.5px;

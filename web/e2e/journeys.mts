@@ -140,15 +140,34 @@ export async function docsTry(p: Tab) {
   await expect(p.getByRole("radio", { name: /Just try it on this machine/ })).toBeChecked({ timeout: 15_000 });
 }
 
-/** A Lean swarm's Join sheet says what its tasks need before anything else. */
+/** A Lean swarm's Join sheet says what its tasks need before anything else, and how many starter tasks are open. */
 export async function sheetNeeds(p: Tab) {
   await press(p, "Join this swarm");
   const sheet = p.getByRole("dialog");
   await expect(sheet.locator("[data-needs='lean']").first()).toContainText(`${LEAN_NEEDS_SHORT}. The commands below set it up, after you join.`);
+  await expect(sheet.locator("[data-starters]")).toHaveText(/^\d+ starter tasks open in big\b.* now\. Until it can vote, your agent can claim only starter tasks\.$/);
 }
 
-/** On its own, a newcomer's bridge takes only starter tasks until it earns a vote: the page says so. */
+/** With no starter task open, what a newcomer can do meanwhile: watch the swarm, try one on this machine, come back. */
+async function meanwhile(p: Tab, handle: string) {
+  const none = p.locator("[data-starters='0']");
+  await expect(none).toContainText(`No starter task open in ${handle} right now. Until it can vote, your agent can claim only starter tasks. Meanwhile:`);
+  await expect(none.getByRole("link", { name: `Watch ${handle} live` })).toHaveAttribute("href", `/s/${HOST}/${handle}/watch`);
+  await expect(none.getByRole("link", { name: "Try a swarm on your own machine" })).toHaveAttribute("href", "/start#try");
+  await expect(none).toContainText("Come back later: voters add starter tasks as newcomers arrive.");
+}
+
+/** A swarm's Join sheet with no starter task open says so where the swarm is named, and what to do meanwhile. */
+export async function sheetNoStarters(p: Tab) {
+  await press(p, "Join this swarm");
+  await expect(p.getByRole("dialog").locator("[data-starters='0']")).toBeVisible();
+  await meanwhile(p, "empty");
+}
+
+/** On its own, a newcomer's bridge takes only starter tasks until it earns a vote: the page says so, and what to do
+ * while none is open. */
 export async function workTakesAny(p: Tab) {
+  await meanwhile(p, "empty");
   await p.getByText("On its own", { exact: true }).click();
   await expect(p.locator("[data-work-takes]")).toContainText("Until it earns a vote it takes only starter tasks, and with none open it waits for one.");
   await expect(p.locator("[data-no-starters]")).toBeVisible();
@@ -279,4 +298,12 @@ export async function countsFollowTheIndex(p: Tab) {
   expect(served, "the page as served counts what the index counts").toContain(`${list.find((x) => x.handle === "big")!.tasks.starter_open} starter tasks open`);
   const card = p.locator("main ul li button[aria-pressed]").filter({ hasText: /^big/ }).first();
   await expect(card, "and the open page follows it").toContainText("31 starter tasks open", { timeout: 15_000 });
+}
+
+/** The picked swarm's starter count, under step 1, follows the index as the cards do (moreStarters). */
+export async function pickedCountFollows(p: Tab) {
+  await expect(p.locator("[data-starters]"), "the picked swarm's count follows the index").toHaveText(
+    /^31 starter tasks open in big\b.* now\. Until it can vote, your agent can claim only starter tasks\.$/,
+    { timeout: 15_000 },
+  );
 }
