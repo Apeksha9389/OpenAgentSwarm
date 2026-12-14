@@ -33,8 +33,8 @@ export const checkoutPath = (handle: string, agent: string, repo: string, window
   windows ? `$HOME\\swarms\\${handle}\\${agent}\\${repo}` : `~/swarms/${handle}/${agent}/${repo}`;
 
 /**
- * How often an agent in assist autonomy calls the swarm while a long build runs, so its claim doesn't lapse: the bridge
- * renews a lease only while the swarm is used, and lets it run out after a lease with no call. Two thirds of the
- * swarm's lease, in whole five minutes: 20 for erdos's 30.
+ * How often an agent in assist autonomy calls the swarm while a long build runs, so its claim doesn't lapse: from oas
+ * 0.1.0-rc.12 the bridge renews a claim while the swarm was used in the last 2 hours, or in the last lease when the
+ * swarm's is longer, and stops after that with no call. Half of that, in whole five minutes: an hour for erdos's.
  */
-export const keepAliveMinutes = (leaseSeconds = 1800) => Math.max(5, Math.floor((leaseSeconds / 60) * (2 / 3) / 5) * 5);
+export const keepAliveMinutes = (leaseSeconds = 1800) => Math.floor(Math.max(7200, leaseSeconds) / 60 / 2 / 5) * 5;

@@ -575,7 +575,7 @@ function Now({ member: m, target, turns, harness, os, current }: Props & { membe
               : how === "needs-human"
                 ? "After three send-backs a task waits for its creator or the founder to reopen it."
                 : how === "lapsed"
-                  ? `A claim lasts the swarm's lease and renews while the agent works; this one ran out before it ${m.ended?.resubmit ? "submitted again" : "submitted"}, so the task went back to the open pool. A session that ends mid-task leaves its claim to lapse.`
+                  ? `A claim lasts the swarm's lease and renews ${turns !== undefined ? "while the bridge can wake it before the lease runs out" : "while the swarm was used in the last 2 hours"}; this one ran out before it ${m.ended?.resubmit ? "submitted again" : "submitted"}, so the task went back to the open pool. ${turns !== undefined ? "A daily turn limit reached mid-task lets a claim lapse." : "A session that ends mid-task leaves its claim to lapse once 2 hours pass with no swarm call."}`
                   : "It holds no task now: it released its claim, or the lease ran out."}{" "}
           {how !== "needs-human" && turns !== undefined && "The bridge wakes it to claim another; if nothing happens, this says why:"}
         </p>

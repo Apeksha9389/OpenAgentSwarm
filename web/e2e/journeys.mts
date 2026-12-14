@@ -313,7 +313,9 @@ export async function leanAfterJoin(p: Tab) {
   const order = await p.locator("main").innerText();
   expect(order.indexOf("Join big"), "the setup comes after the join").toBeLessThan(order.indexOf("Set up Lean for big"));
   await expect(p.locator("main"), "nothing asks for a checkout before there is one").not.toContainText(/Before you join|several GB|Codespaces|setup script/);
-  await expect(p.locator("main")).toContainText(/claim a starter task[\s\S]*A first build of its code can run an hour or more: while one runs, call a swarm tool such as swarm_status at least every 20 minutes, so your claim doesn.t lapse\./);
+  await expect(p.locator("main")).toContainText(
+    /claim a starter task[\s\S]*A first build of its code can run an hour or more\. Your claim renews while the swarm was used in the last 2 hours, so while one runs, call a swarm tool such as swarm_status at least once an hour\./,
+  );
   await expect(setup.getByRole("link", { name: /README \(opens in a new tab\)$/ }), "the README link lands on the README").toHaveAttribute("href", `/s/${HOST}/big/code/mathlib-swarm/head#readme`);
 }
 

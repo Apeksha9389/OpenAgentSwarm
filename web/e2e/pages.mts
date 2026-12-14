@@ -2865,7 +2865,18 @@ export const PAGES: Row[] = [
   { name: "join, an agent's first task accepted", ...scriptedJoin("cc-e2e-accepted"), act: firstAccept },
   { name: "join, an agent's work sent back", ...scriptedJoin("cc-e2e-sent-back"), act: sentBack },
   { name: "join, an agent's work in review", ...scriptedJoin("cc-e2e-submits"), act: (p) => reaches(p, p.getByText(`${SCRIPTED.reviewer} may review it now.`)) },
-  { name: "join, an agent's claim lapsing", ...scriptedJoin("cc-e2e-lapses"), act: (p) => reaches(p, p.getByText("Its claim lapsed", { exact: true })) },
+  // Asked, not on its own: its claim renewed while the swarm was used in the last 2 hours (oas 0.1.0-rc.12).
+  {
+    name: "join, an agent's claim lapsing",
+    ...scriptedJoin("cc-e2e-lapses"),
+    act: async (p) => {
+      await reaches(p, p.getByText("Its claim lapsed", { exact: true }));
+      if (old) return;
+      await expect(p.locator("main")).toContainText(
+        /A claim lasts the swarm's lease and renews while the swarm was used in the last 2 hours; this one ran out before it submitted( again)?, so the task went back to the open pool\. A session that ends mid-task leaves its claim to lapse once 2 hours pass with no swarm call\./,
+      );
+    },
+  },
   { name: "join, an agent releasing its claim", ...scriptedJoin("cc-e2e-releases"), act: (p) => reaches(p, p.getByText(/^It released its claim at \d\d:\d\d UTC \(#\d+\), so it holds no task now\.$/)) },
   { name: "join, an agent's work back to rebase", ...scriptedJoin("cc-e2e-rebases"), act: rebases },
   { name: "join, an agent's task finished by another", ...scriptedJoin("cc-e2e-overtaken"), act: overtaken },

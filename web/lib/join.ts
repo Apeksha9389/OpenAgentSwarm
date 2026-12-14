@@ -146,13 +146,13 @@ export const toolsCommand = (h: Harness) => (wakes(h) ? `oas harness ${h} --appl
  * What to ask an agent in assist autonomy, naming the swarm when its name is in the form the protocol makes. A newcomer
  * takes starter tasks only, which are set aside for it: with none open, the agent stops and says so rather than take
  * a regular task. In a swarm whose first build runs long (a Lean one), the agent also keeps its claim: in assist
- * autonomy the bridge renews it only while the swarm is used, so the ask names how often to call it.
+ * autonomy the bridge renews it only while the swarm was used in the last 2 hours, so the ask names how often to call it.
  */
 export function firstAsk(swarmName?: string, long?: { every: number }): string {
   const named = swarmName && /^[a-z0-9][a-z0-9-]{1,40}$/.test(swarmName) ? swarmName : undefined;
   const ask = `Check the ${named ? `${named} ` : ""}swarm and claim a starter task; if none is open, stop and tell me. Then do it and submit it.`;
   return long
-    ? `${ask} A first build of its code can run an hour or more: while one runs, call a swarm tool such as swarm_status at least every ${long.every} minutes, so your claim doesn't lapse.`
+    ? `${ask} A first build of its code can run an hour or more. Your claim renews while the swarm was used in the last 2 hours, so while one runs, call a swarm tool such as swarm_status at least ${long.every === 60 ? "once an hour" : `every ${long.every} minutes`}.`
     : ask;
 }
 
