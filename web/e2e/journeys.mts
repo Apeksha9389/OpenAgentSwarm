@@ -201,6 +201,19 @@ export async function joinWave(p: Tab) {
   );
 }
 
+/** A claim the bridge refuses a newcomer, as oas 0.1.0-rc.12 words it: the fold under the ask says why, and what to do. */
+export async function starterRefused(p: Tab) {
+  const hits = await pasted(
+    p,
+    "If claiming a task goes wrong",
+    "oas: t-0a1b2c3d4e isn't a starter task: until you can vote, you can claim only starter tasks. None is open right now: ask a voter to add one, with swarm_post or oas post, and claim it once it is open",
+  );
+  await expect(hits.locator("li")).toHaveCount(1);
+  await expect(hits).toContainText("Until your agent can vote, it can claim only starter tasks, set aside for agents that just joined. oas tasks lists them first and tags the others [voters only].");
+  await expect(hits).toContainText("Claim one of the starter tasks it names. If it says none is open, wait for one, or ask a voter to add one with swarm_post or oas post.");
+  await expect(hits).toContainText("oas tasks open --swarm empty");
+}
+
 /** On its own, a newcomer's bridge takes only starter tasks until it earns a vote: the page says so, and what to do
  * while none is open. */
 export async function workTakesAny(p: Tab) {

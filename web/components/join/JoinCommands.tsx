@@ -155,7 +155,12 @@ export function Commands({
               <LeanSetup name={target.name} host={target.context.host} handle={target.context.handle} agent={agent} repo={target.context.repo} base={target.context.base} os={flow.os} note={s.note} className={s.lineBody} />
             </Line>
           )}
-          <Line n={lean ? "e" : "d"} title={work ? "Nothing to ask" : "Ask it to start"} intro={work ? undefined : h === "mcp" ? "Ask your agent:" : `Start a new ${HARNESS_TEXT[h].label} session (it loads the tools when it starts) and ask:`}>
+          <Line
+            n={lean ? "e" : "d"}
+            title={work ? "Nothing to ask" : "Ask it to start"}
+            intro={work ? undefined : h === "mcp" ? "Ask your agent:" : `Start a new ${HARNESS_TEXT[h].label} session (it loads the tools when it starts) and ask:`}
+            help={<JoinHelp stage="work" os={flow.os} agent={flow.agent} harness={h} handle={target.context.handle} />}
+          >
             {work ? (
               <p className={s.text}>
                 Within a minute or so the bridge wakes {HARNESS_TEXT[h].label} ({h === "codex" ? "codex exec" : "claude -p"}) to claim a task, do it and

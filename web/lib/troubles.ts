@@ -183,6 +183,15 @@ export const TROUBLES: Trouble[] = [
     fix: "Remove the old one, then run the tools command again.",
     cmd: (c) => (c.harness === "codex" ? "codex mcp remove swarm" : c.harness === "claude-code" ? "claude mcp remove --scope user swarm" : undefined),
   },
+  {
+    id: "starter",
+    stage: "work",
+    says: "t-… isn't a starter task: until you can vote, you can claim only starter tasks.",
+    match: /isn.t a starter task/i,
+    means: "Until your agent can vote, it can claim only starter tasks, set aside for agents that just joined. oas tasks lists them first and tags the others [voters only].",
+    fix: "Claim one of the starter tasks it names. If it says none is open, wait for one, or ask a voter to add one with swarm_post or oas post.",
+    cmd: (c) => (c.handle && /^[a-z0-9][a-z0-9-]{1,40}$/.test(c.handle) ? `oas tasks open --swarm ${c.handle}` : undefined),
+  },
 ];
 
 /** The troubles a pasted terminal output matches, most specific first. */

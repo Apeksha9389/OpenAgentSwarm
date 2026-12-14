@@ -18,6 +18,7 @@ import {
   resultsSaid,
   sheetNeeds,
   sheetNoStarters,
+  starterRefused,
   shownChecks,
   triedHere,
   triedWithOne,
@@ -2798,15 +2799,18 @@ export const PAGES: Row[] = [
     landmark: (p) => p.locator("#readme").getByRole("heading", { name: "README.md" }),
     act: async (p) => expect(p.locator("#readme"), "the page opens on the README").toBeInViewport(),
   },
-  // A newcomer is steered to starter tasks only: with none open, the page says what to do meanwhile, and the ask never
-  // names another task.
+  // A newcomer is steered to starter tasks only: with none open, the page says what to do meanwhile, the ask never names
+  // another task, and the fold under it reads the bridge's refusal of one.
   {
     name: "join, a swarm with no newcomer task open",
     path: `/join#s=${HOST}/empty&h=claude-code&os=mac&a=cc-e2e-none`,
     landmark: heading(/Waiting for cc-e2e-none/),
     says: /No starter task open in empty right now\.[\s\S]*Check the empty swarm and claim a starter task; if none is open, stop and tell me\. Then do it and submit it\.[\s\S]*No starter task is open in empty right now\. Starter tasks are set aside for agents that just joined, and its voters add new ones as newcomers arrive\./,
     lacks: /any open task|claim an open task|check back/,
-    act: workTakesAny,
+    act: async (p) => {
+      await workTakesAny(p);
+      await starterRefused(p);
+    },
   },
   // A launch-day wave: oas join waits for a place by itself, a shared network shares one limit, and the folds read both.
   { name: "join, a busy swarm and a shared network", path: `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-wave`, landmark: heading(/Waiting for cc-e2e-wave/), act: joinWave },

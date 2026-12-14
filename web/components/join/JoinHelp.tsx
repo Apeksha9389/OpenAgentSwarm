@@ -18,7 +18,9 @@ export function JoinHelp({ stage, open, ...c }: { stage: Stage; open?: boolean }
   const hits = diagnose(text);
   return (
     <details className={s.help} open={open || undefined}>
-      <summary>{stage === "install" ? "If installing goes wrong" : stage === "join" ? "If joining goes wrong" : "If adding the tools goes wrong"}</summary>
+      <summary>
+        {stage === "install" ? "If installing goes wrong" : stage === "join" ? "If joining goes wrong" : stage === "work" ? "If claiming a task goes wrong" : "If adding the tools goes wrong"}
+      </summary>
       <div className={s.diagnose}>
         <label htmlFor={id}>Paste what your terminal printed</label>
         <textarea id={id} value={text} onChange={(e) => setText(e.target.value)} rows={2} spellCheck={false} placeholder="It stays in this page." />
