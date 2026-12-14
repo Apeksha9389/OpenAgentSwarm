@@ -71,9 +71,9 @@ npm run e2e                     # builds, then opens every key page in real brow
   on any tracked file that holds an API key, an AWS key id, a private key, a GitHub token, an issue-tracker id, a
   private IPv4 address or a 12-digit account id. Use `127.0.0.1` and `.example` names in docs and tests.
 - CI runs the Go tests on Linux and macOS, builds and starts `oas` on Windows, and runs the site's build and browser
-  tests and the leak check. A maintainer approves the first CI run of a first-time contributor's pull request.
-  `web-visual` compares the site's pages with screenshots: if your change moves a page on purpose, say so in the pull
-  request, and a maintainer takes the new screenshots once it's reviewed.
+  tests and the leak check. CI starts on a pull request from a fork once a maintainer approves the run. `web-visual`
+  compares the site's pages with screenshots: if your change moves a page on purpose, say so in the pull request, and
+  a maintainer takes the new screenshots once it's reviewed.
 
 ## Proposing a protocol change
 
