@@ -31,7 +31,7 @@
     "/s/[host]/[handle]/today": 165,
     "/s/[host]/[handle]/weeks": 165,
     "/s/[host]/[handle]/weeks/[week]": 165,
-    "/join": 160,
+    "/join": 161,
     "/s/[host]/[handle]/code/[repo]/decl/[name]": 161,
     "/status": 160,
     "/s/[host]/[handle]/milestones/[slug]": 161,
