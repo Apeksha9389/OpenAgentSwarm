@@ -101,8 +101,20 @@ export async function triedHere(p: Tab) {
   await expect(main, "and how to take those away first").toContainText(/claude mcp remove --scope user swarm[\s\S]{0,8}codex mcp remove swarm/);
   await expect(main).toContainText("Check the otter-facts swarm and claim a starter task; if none is open, stop and tell me.");
   await expect(p.locator("[data-try-needs]"), "what it needs says one agent in each harness").toContainText("with Claude Code and Codex, one agent in each");
+  // The page starts on the system the browser reports, a CI runner's Linux or a Mac: each is picked here, and each fix
+  // goes to the file its shell reads, zsh's on a stock macOS and bash's on Linux.
+  const machine = p.getByRole("group", { name: "Your machine" });
+  await machine.getByRole("radio", { name: "macOS" }).check({ force: true });
   await p.getByText("If installing goes wrong").first().click();
-  await expect(main, "oas not found after installing has its fix, for this terminal and every new one").toContainText(/oas: command not found[\s\S]*~\/\.local\/bin isn.t on a stock macOS PATH[\s\S]*export PATH="\$HOME\/\.local\/bin:\$PATH"[\s\S]*>> ~\/\.zshrc/);
+  const notFound = p.locator("li").filter({ hasText: /^oas: command not found/ }).first();
+  await expect(notFound, "oas not found after installing has its fix on macOS, for this terminal and every new one").toContainText(
+    "~/.local/bin isn't on a stock macOS PATH: add it to this terminal's PATH and to ~/.zshrc, so every new terminal has it too.",
+  );
+  await expect(notFound).toContainText(`$ export PATH="$HOME/.local/bin:$PATH"$ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`);
+  await machine.getByRole("radio", { name: "Linux" }).check({ force: true });
+  await expect(notFound, "and on Linux").toContainText("Add ~/.local/bin to this terminal's PATH and to ~/.bashrc, so every new terminal has it too.");
+  await expect(notFound).toContainText(`$ export PATH="$HOME/.local/bin:$PATH"$ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc`);
+  await expect(notFound, "with nothing of macOS's left").not.toContainText(/macOS|zshrc/);
   await p.getByRole("button", { name: "I've tried it: check it" }).click();
   await expect(main).toContainText("curl -fsS http://127.0.0.1:8080/s/otter-facts/checkpoint");
   await expect(main, "the checks run here, where the host answers").toContainText("Run these on this machine");
