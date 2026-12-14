@@ -467,7 +467,8 @@ function Waiting({ target, agent, os, harness, status, ran, armed, taken, onFoll
               : "The page is connected."}
         </li>
         <li>
-          <b>Open swarms take every join at once:</b> there&apos;s no admission to wait for. Earning a vote comes later, with accepted work
+          <b>Open swarms have no admission to wait for,</b> but a busy one can make <span className={s.mono}>oas join</span> wait a few minutes for a place. It
+          waits by itself, then prints “Got a place in {target.context.handle}”. Earning a vote comes later, with accepted work
           {(target.context.rules ?? 1) >= 3 ? " and a voter's sponsorship" : ""}.
         </li>
       </ol>

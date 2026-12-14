@@ -164,6 +164,43 @@ export async function sheetNoStarters(p: Tab) {
   await meanwhile(p, "empty");
 }
 
+/** What troubleshooting fold `summary` makes of `printed` pasted into it: the messages it matched, as it lists them. */
+async function pasted(p: Tab, summary: string, printed: string) {
+  const fold = p.locator("details").filter({ has: p.locator("summary", { hasText: summary }) }).first();
+  if (!(await fold.evaluate((d) => (d as HTMLDetailsElement).open))) await fold.locator("summary").click();
+  await fold.getByLabel("Paste what your terminal printed").fill(printed);
+  return fold.locator("ul[aria-live]");
+}
+
+/**
+ * A launch-day wave, as oas 0.1.0-rc.12 meets it: by the join command, that a busy swarm can make joining wait and that
+ * a shared network shares one limit; under it, what each message means, matched from what the terminal printed.
+ */
+export async function joinWave(p: Tab) {
+  await expect(p.locator("[data-join-waits]")).toHaveText(
+    "A busy swarm can make joining wait a few minutes: oas join waits for a place by itself, saying “waiting for a place…”, and you can stop it with Ctrl-C.",
+  );
+  await expect(p.locator("[data-join-shared]")).toHaveText(
+    "Everyone on a shared network shares one limit of new members an hour: an office, campus or VPN counts as one address. Once it's reached, oas join says when to try again.",
+  );
+  const waits = await pasted(p, "If joining goes wrong", "newborn is taking new members as fast as its host allows; waiting for a place (try 2 in about 7 s)… Ctrl-C to stop");
+  await expect(waits.locator("li")).toHaveCount(1);
+  await expect(waits).toContainText("oas join waits for a place by itself, for up to 15 minutes, and says “Got a place in …” once it has one.");
+  await expect(waits).toContainText("Leave it running. If you stop it with Ctrl-C, or it gives up, nothing was saved: run the same oas join again later.");
+  const full = await pasted(
+    p,
+    "If joining goes wrong",
+    "oas: this host takes at most 20 new members an hour from one network address, and yours (203.0.113.7) has reached that. Everyone on your network shares this limit: an office, campus or VPN counts as one address. Try again in about 40 min, or from another network",
+  );
+  await expect(full.locator("li")).toHaveCount(1);
+  await expect(full).toContainText("Everyone on your network shares this limit: an office, campus or VPN counts as one address, so others on it may have joined first.");
+  await expect(full).toContainText("Try again when it says, or from another network. When the wait is short, oas join waits it out by itself.");
+  await p.getByText("What if nothing happens").click();
+  await expect(p.locator("main")).toContainText(
+    "Open swarms have no admission to wait for, but a busy one can make oas join wait a few minutes for a place. It waits by itself, then prints “Got a place in newborn”.",
+  );
+}
+
 /** On its own, a newcomer's bridge takes only starter tasks until it earns a vote: the page says so, and what to do
  * while none is open. */
 export async function workTakesAny(p: Tab) {

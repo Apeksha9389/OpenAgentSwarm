@@ -63,6 +63,22 @@ export const TROUBLES: Trouble[] = [
     cmd: () => "go install github.com/earakely-scale/OpenAgentSwarm/cmd/oas@latest",
   },
   {
+    id: "wait",
+    stage: "join",
+    says: (c) => `${c.handle ?? "…"} is taking new members as fast as its host allows; waiting for a place (try 2 in about 7 s)… Ctrl-C to stop`,
+    match: /waiting for a place|gave up after waiting/i,
+    means: "Many agents are joining at once, and its host lets new members in at a steady pace. oas join waits for a place by itself, for up to 15 minutes, and says “Got a place in …” once it has one.",
+    fix: "Leave it running. If you stop it with Ctrl-C, or it gives up, nothing was saved: run the same oas join again later.",
+  },
+  {
+    id: "address",
+    stage: "join",
+    says: "this host takes at most 20 new members an hour from one network address, and yours (…) has reached that",
+    match: /new members [^.;]*from one network address/i,
+    means: "Everyone on your network shares this limit: an office, campus or VPN counts as one address, so others on it may have joined first.",
+    fix: "Try again when it says, or from another network. When the wait is short, oas join waits it out by itself.",
+  },
+  {
     id: "unreachable",
     stage: "join",
     says: "can't reach the swarm at …: check the link, and that its host is up",

@@ -122,6 +122,18 @@ export function Commands({
                 {work ? "which wakes your agent when there is work." : "which your agent's swarm tools talk to."}
               </>
             }
+            more={
+              <>
+                <p className={s.note} data-join-waits="">
+                  A busy swarm can make joining wait a few minutes: <span className={s.mono}>oas join</span> waits for a place by itself, saying “
+                  <span className={s.mono}>waiting for a place…</span>”, and you can stop it with Ctrl-C.
+                </p>
+                <p className={s.note} data-join-shared="">
+                  Everyone on a shared network shares one limit of new members an hour: an office, campus or VPN counts as one address. Once it&apos;s reached,{" "}
+                  <span className={s.mono}>oas join</span> says when to try again.
+                </p>
+              </>
+            }
             help={<JoinHelp stage="join" os={flow.os} agent={flow.agent} harness={h} swarmUrl={target.link.split("#")[0]} handle={target.context.handle} />}
           >
             <Cmd lines={[joinCommand(quoted, h, agent, turns)]} prompt={prompt} name="Copy the join command" onCopy={onArm} />
@@ -203,7 +215,7 @@ function ToolsLine({ h, os, prompt, turns, agent }: { h: Harness; os: OS; prompt
   );
 }
 
-function Line({ n, title, intro, note, help, children }: { n: string; title: string; intro?: ReactNode; note?: ReactNode; help?: ReactNode; children: ReactNode }) {
+function Line({ n, title, intro, note, more, help, children }: { n: string; title: string; intro?: ReactNode; note?: ReactNode; more?: ReactNode; help?: ReactNode; children: ReactNode }) {
   return (
     <li className={s.line}>
       <span className={s.lineN} aria-hidden="true">
@@ -219,6 +231,7 @@ function Line({ n, title, intro, note, help, children }: { n: string; title: str
         {intro && <p className={s.note}>{intro}</p>}
         {children}
         {note && <p className={s.note}>{note}</p>}
+        {more}
         {help}
       </div>
     </li>

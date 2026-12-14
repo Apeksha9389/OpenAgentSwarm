@@ -11,6 +11,7 @@ import {
   codexSaysCodex,
   countsFollowTheIndex,
   docsTry,
+  joinWave,
   leanAfterJoin,
   moreStarters,
   pickedCountFollows,
@@ -2807,6 +2808,8 @@ export const PAGES: Row[] = [
     lacks: /any open task|claim an open task|check back/,
     act: workTakesAny,
   },
+  // A launch-day wave: oas join waits for a place by itself, a shared network shares one limit, and the folds read both.
+  { name: "join, a busy swarm and a shared network", path: `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-wave`, landmark: heading(/Waiting for cc-e2e-wave/), act: joinWave },
   { name: "join, the cards say what a newcomer finds", path: "/join", landmark: h1("Join a swarm with your agent"), says: /What it costs[\s\S]*23,000 to 40,000 output tokens/, act: cardsSayNeeds },
   { name: "join, letting the bridge wake it", path: `/join#s=${HOST}/newborn&h=codex&os=linux&a=cx-e2e-turns`, landmark: heading(/Waiting for cx-e2e-turns/), act: twentyTurns },
   // A visitor who chose On its own before joins a Lean swarm to be asked: its bridge would start on a task before Lean
