@@ -385,8 +385,9 @@ func TestNonVotersClaimStarterTasksFirst(t *testing.T) {
 	starter := &state.Task{ID: "t-s", Status: "open", Starter: true, Creator: "founder"}
 	regular := &state.Task{ID: "t-r", Status: "open", Creator: "founder"}
 	b := &Bridge{st: st, cfg: Config{Agent: "a1"}}
-	want := "t-r isn't a starter task; non-voters take starter tasks first"
-	if err := b.starterRefusal(regular); err == nil || !strings.HasPrefix(err.Error(), want) {
+	want := "t-r isn't a starter task: until you can vote, you can claim only starter tasks. None is open right now: " +
+		"ask a voter to add one, with swarm_post or oas post, and claim it once it is open"
+	if err := b.starterRefusal(regular); err == nil || err.Error() != want {
 		t.Fatalf("a newcomer claims a regular task: %v, want %q", err, want)
 	}
 	if err := b.starterRefusal(starter); err != nil {
@@ -408,6 +409,76 @@ func TestNonVotersClaimStarterTasksFirst(t *testing.T) {
 		if m != "a2" && id == "t-s" {
 			t.Fatalf("the schedule gives the starter task to the voter %s while a newcomer could take it", m)
 		}
+	}
+}
+
+// TestTheStarterRefusalNamesOpenStarters: a newcomer refused a regular task is told which starter tasks it may claim
+// instead: those open with nothing they need unaccepted, up to three of them, or that none is, never one claimed or
+// waiting on another task.
+func TestTheStarterRefusalNamesOpenStarters(t *testing.T) {
+	st, _ := reviewSwarm(2)
+	b := &Bridge{st: st, cfg: Config{Agent: "a1"}}
+	add := func(task *state.Task) { task.Creator = "founder"; st.Tasks[task.ID] = task }
+	regular := &state.Task{ID: "t-r", Status: "open"}
+	add(regular)
+	add(&state.Task{ID: "t-a", Status: "claimed", Starter: true, Claimant: "a0"})
+	add(&state.Task{ID: "t-b", Status: "open", Starter: true})
+	add(&state.Task{ID: "t-c", Status: "open", Starter: true, Needs: []string{"t-r"}})
+	refusal := func() string {
+		t.Helper()
+		err := b.starterRefusal(regular)
+		if err == nil {
+			t.Fatal("a newcomer's claim on a regular task wasn't refused")
+		}
+		return err.Error()
+	}
+	const head = "t-r isn't a starter task: until you can vote, you can claim only starter tasks. "
+	if got, want := refusal(), head+"1 is open now: t-b (oas tasks and swarm_tasks mark it starter)"; got != want {
+		t.Fatalf("one open starter:\n got %q\nwant %q", got, want)
+	}
+	add(&state.Task{ID: "t-d", Status: "open", Starter: true})
+	if got, want := refusal(), head+"2 are open now: t-b, t-d (oas tasks and swarm_tasks mark them starter)"; got != want {
+		t.Fatalf("two open starters:\n got %q\nwant %q", got, want)
+	}
+	add(&state.Task{ID: "t-e", Status: "open", Starter: true})
+	add(&state.Task{ID: "t-f", Status: "open", Starter: true})
+	want := head + "4 are open now, among them t-b, t-d, t-e (oas tasks and swarm_tasks mark them starter)"
+	if got := refusal(); got != want {
+		t.Fatalf("four open starters:\n got %q\nwant %q", got, want)
+	}
+	for _, id := range []string{"t-b", "t-d", "t-e", "t-f"} {
+		st.Tasks[id].Status = "claimed"
+	}
+	want = head + "None is open right now: ask a voter to add one, with swarm_post or oas post, and claim it once it " +
+		"is open"
+	if got := refusal(); got != want {
+		t.Fatalf("no open starter:\n got %q\nwant %q", got, want)
+	}
+}
+
+// TestTheTaskViewMarksWhatNeedsAVote: to a member who doesn't vote yet, an open task that isn't a starter task is
+// voters_only; nothing is to a voter, nor a starter task or one that isn't open to anyone.
+func TestTheTaskViewMarksWhatNeedsAVote(t *testing.T) {
+	st, _ := reviewSwarm(2)
+	st.Members["a0"].Voter = true
+	st.Tasks["t-r"] = &state.Task{ID: "t-r", Status: "open", Creator: "founder"}
+	st.Tasks["t-s"] = &state.Task{ID: "t-s", Status: "open", Starter: true, Creator: "founder"}
+	st.Tasks["t-c"] = &state.Task{ID: "t-c", Status: "claimed", Creator: "founder", Claimant: "a0"}
+	marked := func(agent string) []string {
+		b := &Bridge{st: st, cfg: Config{Agent: agent}}
+		var out []string
+		for _, v := range b.TaskViews("") {
+			if v.VotersOnly {
+				out = append(out, v.ID)
+			}
+		}
+		return out
+	}
+	if got := marked("a1"); !slices.Equal(got, []string{"t-r"}) {
+		t.Fatalf("a newcomer's voters_only tasks: %v, want [t-r]", got)
+	}
+	if got := marked("a0"); len(got) != 0 {
+		t.Fatalf("a voter's voters_only tasks: %v, want none", got)
 	}
 }
 

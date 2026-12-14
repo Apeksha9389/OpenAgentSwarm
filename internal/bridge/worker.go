@@ -213,18 +213,44 @@ func mayTake(st *state.State, t *state.Task, me string) bool {
 	return t.Creator != me
 }
 
-// starterRefusal says why the bridge doesn't send this member's claim on t, or is nil: a member who doesn't vote yet
-// takes starter tasks first. The rules would take the claim; the refusal is the bridge's, so what the agent asks for
-// agrees with what the worker offers.
+// starterRefusal says why the bridge doesn't send this member's claim on t, or is nil: until a member votes, it may
+// claim only starter tasks. The rules would take the claim; the refusal is the bridge's, so what the agent asks for
+// agrees with what the worker offers. It names the starter tasks open to the member now, or says none is.
 func (b *Bridge) starterRefusal(t *state.Task) error {
 	b.mu.Lock()
-	voter := b.st.IsVoter(b.cfg.Agent)
-	b.mu.Unlock()
-	if t.Starter || voter {
+	defer b.mu.Unlock()
+	if t.Starter || b.st.IsVoter(b.cfg.Agent) {
 		return nil
 	}
-	return fmt.Errorf("%s isn't a starter task; non-voters take starter tasks first (swarm_tasks marks them starter)",
-		t.ID)
+	return fmt.Errorf("%s isn't a starter task: until you can vote, you can claim only starter tasks. %s", t.ID,
+		b.startersOpenLocked())
+}
+
+// startersMax is how many open starter tasks starterRefusal names.
+const startersMax = 3
+
+// startersOpenLocked says which starter tasks this member, who doesn't vote yet, may claim now: up to startersMax of
+// them, or that none is open. A review isn't offered meanwhile: a non-voter's accept earns the worker no credit toward
+// a vote, and under rules 4 and 5 a starter task's reviewers are drawn from the voters. Call with b.mu held.
+func (b *Bridge) startersOpenLocked() string {
+	var open []string
+	for _, t := range b.st.SortedTasks() {
+		if t.Starter && OffersTask(b.st, t, b.cfg.Agent) {
+			open = append(open, t.ID)
+		}
+	}
+	switch n := len(open); {
+	case n == 0:
+		return "None is open right now: ask a voter to add one, with swarm_post or oas post, and claim it once it " +
+			"is open"
+	case n == 1:
+		return "1 is open now: " + open[0] + " (oas tasks and swarm_tasks mark it starter)"
+	case n <= startersMax:
+		return fmt.Sprintf("%d are open now: %s (oas tasks and swarm_tasks mark them starter)", n,
+			strings.Join(open, ", "))
+	}
+	return fmt.Sprintf("%d are open now, among them %s (oas tasks and swarm_tasks mark them starter)", len(open),
+		strings.Join(open[:startersMax], ", "))
 }
 
 // newcomers reports whether a current member doesn't vote yet.

@@ -112,3 +112,46 @@ func TestStatusShowsBids(t *testing.T) {
 		t.Errorf("status without bids:\n%s", b.String())
 	}
 }
+
+// TestTasksForANewcomer: to a member who doesn't vote yet, oas tasks marks the open tasks it can't claim, lists the
+// open starter tasks it may claim first, and ends saying how many there are, or that none is; to a voter it lists the
+// tasks as they come.
+func TestTasksForANewcomer(t *testing.T) {
+	const newcomer = `[{"id":"t-1","title":"Prove it","status":"open","creator":"f","voters_only":true},
+		{"id":"t-2","title":"Check it","status":"open","starter":true,"creator":"f"},
+		{"id":"t-3","title":"Done","status":"accepted","starter":true,"creator":"f"},
+		{"id":"t-4","title":"Next","status":"open","starter":true,"creator":"f","waiting_on":["t-1"]},
+		{"id":"t-5","title":"Read it","status":"open","starter":true,"creator":"f"}]`
+	var out strings.Builder
+	if !printText(&out, "tasks", []byte(newcomer)) {
+		t.Fatal("no text form")
+	}
+	var ids []string
+	for _, l := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		ids = append(ids, strings.Fields(l)[0])
+	}
+	if want := "t-2 t-5 t-1 t-3 t-4 Until"; strings.Join(ids, " ") != want {
+		t.Fatalf("the order: %v, want %s\n%s", ids, want, out.String())
+	}
+	for _, want := range []string{"Prove it [voters only] (by f)",
+		"Until you can vote, you can claim only starter tasks: 2 are open, listed first.\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("doesn't say %q:\n%s", want, out.String())
+		}
+	}
+
+	out.Reset()
+	printText(&out, "tasks", []byte(`[{"id":"t-1","title":"Prove it","status":"open","creator":"f","voters_only":true}]`))
+	if !strings.HasSuffix(out.String(), "Until you can vote, you can claim only starter tasks, and none is open right "+
+		"now: ask a voter to add one.\n") {
+		t.Fatalf("no open starter:\n%s", out.String())
+	}
+
+	out.Reset()
+	printText(&out, "tasks", []byte(`[{"id":"t-1","title":"Prove it","status":"open","creator":"f"},
+		{"id":"t-2","title":"Check it","status":"open","starter":true,"creator":"f"}]`))
+	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); len(lines) != 2 || !strings.HasPrefix(lines[0],
+		"t-1") {
+		t.Fatalf("a voter's tasks:\n%s", out.String())
+	}
+}

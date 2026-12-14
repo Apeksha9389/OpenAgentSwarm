@@ -38,7 +38,7 @@ var errJoinsPaused = errors.New(limits.JoinsPaused("host"))
 // that counts it, or from none when one turns it away.
 func (h *Host) admit(s *Swarm, key string, r *http.Request, join bool) *limits.Refusal {
 	if join && h.pause.Paused(h.cfg.JoinPauseFile, "host", log.Printf) {
-		return &limits.Refusal{Status: http.StatusServiceUnavailable, Msg: errJoinsPaused.Error()}
+		return limits.PausedRefusal("host")
 	}
 	addr, outside := h.clientAddr(r)
 	s.rateMu.Lock()
@@ -56,10 +56,14 @@ func (h *Host) admit(s *Swarm, key string, r *http.Request, join bool) *limits.R
 		wait := keep[0].Add(window).Sub(now)
 		_, in := limits.RetryIn(wait)
 		return &limits.Refusal{Status: http.StatusTooManyRequests, Wait: wait, Msg: fmt.Sprintf("this key sent "+
-			"%d messages in the last minute, the most the host takes from one member; try again in %s", len(keep), in)}
+			"%d messages in the last minute, the most the host takes from one member; try again in %s", len(keep), in),
+			Data: limits.Data{Limit: limits.KeyMessages, Max: h.cfg.RatePerMin, PerS: 60}}
 	}
 	wants := h.cfg.Limits.Wants("host", s.Handle, s.Handle, addr, outside, join)
 	if rf := h.limits.Admit(now, wants, func(note string) { log.Printf("swarm %s: %s", s.Handle, note) }); rf != nil {
+		if rf.Data.Limit == limits.SwarmJoins {
+			rf.Data.Swarm = s.Handle
+		}
 		return rf
 	}
 	s.rate[key] = append(keep, now)

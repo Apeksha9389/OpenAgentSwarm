@@ -1,11 +1,13 @@
 package limits
 
 import (
+	"context"
 	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -57,5 +59,44 @@ func TestThePauseLogsItsChanges(t *testing.T) {
 	}
 	if (&Pause{}).Paused("", "relay", logf) {
 		t.Fatal("paused with no file named")
+	}
+}
+
+// TestWatchLogsThePauseWithoutAJoin: Watch notices the pause file appear and go by itself, with no join to look, and
+// logs each change once, though joins looking too see the same changes.
+func TestWatchLogsThePauseWithoutAJoin(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "joins-paused")
+	var mu sync.Mutex
+	var logged []string
+	logf := func(format string, args ...any) {
+		mu.Lock()
+		logged = append(logged, fmt.Sprintf(format, args...))
+		mu.Unlock()
+	}
+	lines := func() []string { mu.Lock(); defer mu.Unlock(); return append([]string{}, logged...) }
+	var p Pause
+	p.Start(file)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { p.Watch(ctx, file, "host", 10*time.Millisecond, logf); close(done) }()
+	defer func() { cancel(); <-done }()
+	await := func(n int, what string) {
+		t.Helper()
+		for deadline := time.Now().Add(2 * time.Second); len(lines()) < n; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("nothing logged within 2 s of the file %s: %q", what, lines())
+			}
+		}
+	}
+	os.WriteFile(file, nil, 0o644)
+	await(1, "appearing")
+	p.Paused(file, "host", logf) // a join looks too
+	os.Remove(file)
+	await(2, "going")
+	time.Sleep(50 * time.Millisecond)
+	want := []string{"joins paused: " + file + " exists, so the host refuses every member.join until it is removed",
+		"joins resumed: " + file + " is gone"}
+	if got := lines(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("logged %q, want %q", got, want)
 	}
 }

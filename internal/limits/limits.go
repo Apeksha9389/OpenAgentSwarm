@@ -5,6 +5,7 @@
 package limits
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -66,10 +67,34 @@ type Buckets struct {
 }
 
 // Want is a bucket a message takes from: by its key, with its limit, what a refusal says to the sender and what is
-// logged when the bucket first runs dry.
+// logged when the bucket first runs dry, and which limit a refusal names to a machine.
 type Want struct {
 	Key, Say, Note string
 	Lim            Limit
+	Data           Data
+}
+
+// The limits a refusal names in its Data, as a client tells them apart: a swarm's joins, one client address's joins
+// or messages, one key's messages, and joins paused by the operator.
+const (
+	SwarmJoins      = "swarm_joins"
+	AddressJoins    = "address_joins"
+	AddressMessages = "address_messages"
+	KeyMessages     = "key_messages"
+	PausedJoins     = "joins_paused"
+)
+
+// Data is a refusal as a program reads it, the JSON-RPC error's data: which limit turned the message away, the
+// seconds Retry-After gives, and what the limit counts: the swarm's handle for its joins (which the host sets), the
+// client address (an IPv6 address's /64) for the per-address limits, and at most Max messages or joins every PerS
+// seconds.
+type Data struct {
+	Limit       string `json:"limit"`
+	RetryAfterS int    `json:"retry_after_s,omitempty"`
+	Swarm       string `json:"swarm,omitempty"`
+	Address     string `json:"address,omitempty"`
+	Max         int    `json:"max,omitempty"`
+	PerS        int    `json:"per_s,omitempty"`
 }
 
 // Take takes a token from each bucket wanted, or from none: when one is dry it returns its index, how long until it
@@ -125,7 +150,8 @@ func (t *Buckets) Admit(now time.Time, wants []Want, logf func(note string)) *Re
 		logf(wants[i].Note)
 	}
 	_, in := RetryIn(wait)
-	return &Refusal{Status: http.StatusTooManyRequests, Wait: wait, Msg: wants[i].Say + "; try again in " + in}
+	return &Refusal{Status: http.StatusTooManyRequests, Wait: wait, Msg: wants[i].Say + "; try again in " + in,
+		Data: wants[i].Data}
 }
 
 // Wants are the buckets a message from addr to swarm takes from, under who's limits ("host" or "relay", as a refusal
@@ -137,18 +163,21 @@ func (l Limits) Wants(who, swarm, name string, addr netip.Addr, outside, join bo
 		wants = append(wants, Want{Key: "msg " + a, Lim: Limit{l.IPPerMin, l.IPPerMin, time.Minute},
 			Say: fmt.Sprintf("the %s takes at most %d messages a minute from one network address, and yours (%s) "+
 				"has reached that", who, l.IPPerMin, a),
-			Note: fmt.Sprintf("%s is past %d messages a minute: refusing its messages for now", a, l.IPPerMin)})
+			Note: fmt.Sprintf("%s is past %d messages a minute: refusing its messages for now", a, l.IPPerMin),
+			Data: Data{Limit: AddressMessages, Address: a, Max: l.IPPerMin, PerS: 60}})
 	}
 	if a := AddrKey(addr); join && outside && l.IPJoinsPerHour > 0 {
 		wants = append(wants, Want{Key: "join " + a, Lim: Limit{l.IPJoinsPerHour, l.IPJoinsPerHour, time.Hour},
 			Say: fmt.Sprintf("the %s takes at most %d new members an hour from one network address, and yours (%s) "+
 				"has reached that", who, l.IPJoinsPerHour, a),
-			Note: fmt.Sprintf("%s is past %d joins an hour: refusing its joins for now", a, l.IPJoinsPerHour)})
+			Note: fmt.Sprintf("%s is past %d joins an hour: refusing its joins for now", a, l.IPJoinsPerHour),
+			Data: Data{Limit: AddressJoins, Address: a, Max: l.IPJoinsPerHour, PerS: 3600}})
 	}
 	if join && l.JoinsPerMin > 0 {
 		wants = append(wants, Want{Key: "swarm " + swarm, Lim: Limit{l.JoinsPerMin, l.burst(), time.Minute},
 			Say:  "the " + who + " is limiting new members of " + name + " right now",
-			Note: fmt.Sprintf("past %d joins a minute (burst %d): refusing joins for now", l.JoinsPerMin, l.burst())})
+			Note: fmt.Sprintf("past %d joins a minute (burst %d): refusing joins for now", l.JoinsPerMin, l.burst()),
+			Data: Data{Limit: SwarmJoins, Max: l.JoinsPerMin, PerS: 60}})
 	}
 	return wants
 }
@@ -161,10 +190,12 @@ func (l Limits) burst() int {
 }
 
 // Refusal is a message turned away for these limits: 429 with Retry-After past a limit, 503 while joins are paused.
+// Msg says why to a person, Data to a program.
 type Refusal struct {
 	Status int
 	Wait   time.Duration // 0 for no Retry-After
 	Msg    string
+	Data   Data
 }
 
 func (rf *Refusal) Error() string { return rf.Msg }
@@ -183,10 +214,22 @@ func (rf *Refusal) header(w http.ResponseWriter) {
 		secs, _ := RetryIn(rf.Wait)
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
 	}
+	if rf.Data.Limit != "" {
+		w.Header().Set("OAS-Limit", rf.Data.Limit)
+	}
+}
+
+// data is the refusal's Data with the seconds Retry-After gives.
+func (rf *Refusal) data() Data {
+	d := rf.Data
+	if rf.Wait > 0 {
+		d.RetryAfterS, _ = RetryIn(rf.Wait)
+	}
+	return d
 }
 
 // WriteRPC answers a refused JSON-RPC request, as a host does: the status, Retry-After, and an error with code
-// RateLimited, which a member's bridge reads and doesn't relay.
+// RateLimited, which a member's bridge reads and doesn't relay, its message for a person and its data for a program.
 func (rf *Refusal) WriteRPC(w http.ResponseWriter, id any) {
 	rf.header(w)
 	w.Header().Set("Content-Type", "application/json")
@@ -194,10 +237,11 @@ func (rf *Refusal) WriteRPC(w http.ResponseWriter, id any) {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": RateLimited,
-		"message": rf.Msg}})
+		"message": rf.Msg, "data": rf.data()}})
 }
 
-// WriteText answers a refused post as a relay answers every refusal: the status, Retry-After, and why in plain text.
+// WriteText answers a refused post as a relay answers every refusal: the status, Retry-After, the limit in an
+// OAS-Limit header, and why in plain text.
 func (rf *Refusal) WriteText(w http.ResponseWriter) {
 	rf.header(w)
 	http.Error(w, rf.Msg, rf.Status)
@@ -207,6 +251,11 @@ func (rf *Refusal) WriteText(w http.ResponseWriter) {
 func JoinsPaused(who string) string {
 	return "this " + who + " isn't taking new members right now: its operator has paused joins. Members already in " +
 		"its swarms carry on as before; try joining again later"
+}
+
+// PausedRefusal is the refusal of a join while who's operator has paused joins: 503, with no Retry-After.
+func PausedRefusal(who string) *Refusal {
+	return &Refusal{Status: http.StatusServiceUnavailable, Msg: JoinsPaused(who), Data: Data{Limit: PausedJoins}}
 }
 
 // Pause follows whether a pause file exists, so that a change is logged once. The zero value is ready to use.
@@ -223,7 +272,8 @@ func (p *Pause) Start(file string) {
 }
 
 // Paused says whether file exists, checked each time, and logs when that changes: who ("host" or "relay") then
-// refuses every member.join until it is removed.
+// refuses every member.join until it is removed. Watch and a join both call it, and whichever sees a change first logs
+// it, once.
 func (p *Pause) Paused(file, who string, logf func(format string, args ...any)) bool {
 	if file == "" {
 		return false
@@ -238,6 +288,28 @@ func (p *Pause) Paused(file, who string, logf func(format string, args ...any)) 
 		}
 	}
 	return paused
+}
+
+// PauseEvery is how often Watch looks for the pause file.
+const PauseEvery = 2 * time.Second
+
+// Watch looks for file every interval until ctx ends, so that the operator's touch or rm is logged within that
+// interval, whether or not a join comes to look.
+func (p *Pause) Watch(ctx context.Context, file, who string, every time.Duration,
+	logf func(format string, args ...any)) {
+	if file == "" {
+		return
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			p.Paused(file, who, logf)
+		}
+	}
 }
 
 // ClientAddr is the address a request came from: its TCP peer, or, when the peer is a trusted proxy, the right-most

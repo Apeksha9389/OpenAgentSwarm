@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,7 +126,9 @@ func TestOasClaimHoldsTwoTasksAtMost(t *testing.T) {
 		}
 	}
 
-	refused("alice", regular, regular+" isn't a starter task; non-voters take starter tasks first")
+	starters := slices.Sorted(slices.Values(tasks[:5]))
+	refused("alice", regular, regular+" isn't a starter task: until you can vote, you can claim only starter tasks. "+
+		"5 are open now, among them "+strings.Join(starters[:3], ", ")+" (oas tasks and swarm_tasks mark them starter)")
 	must("alice", "claim", tasks[0])
 	const fact = "Otters hold hands while they sleep."
 	if err := os.WriteFile(filepath.Join(ws("alice"), "fact.txt"), []byte(fact), 0o644); err != nil {
