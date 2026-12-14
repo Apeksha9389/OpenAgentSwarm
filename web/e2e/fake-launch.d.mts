@@ -1,3 +1,5 @@
+/** The operator's notice the launch mode runs with (e2e/fake-launch.mjs). */
+export const BANNER: { text: string; level: "info" | "warn"; link: string; linkText: string };
 /** The fake index on launch day (e2e/fake-launch.mjs). */
 export const LAUNCH: {
   swarm: string;

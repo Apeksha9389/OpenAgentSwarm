@@ -7,7 +7,7 @@ import type { LiveStatus } from "@/components/live/useSwarmStream";
 import liveStyles from "@/components/live/Live.module.css";
 import { PausedTag, pauseText } from "@/components/Paused";
 import { clip, CREDITS_FOR_A_VOTE, harness as harnessOf, initials, plural, voteRule } from "@/lib/format";
-import { claimCommand, firstAsk, knownStarters, NO_STARTERS, type Harness, type JoinSwarm } from "@/lib/join";
+import { askFor, claimCommand, knownStarters, NO_STARTERS, type Harness, type JoinSwarm } from "@/lib/join";
 import type { LiveEvent } from "@/lib/live";
 import { joinedSince, milestones, type Arrival, type ArrivalMember, type Milestone, type OS } from "@/lib/onboard";
 import { Accepted, FirstTask, FollowMine } from "./FirstTask";
@@ -495,7 +495,7 @@ function Now({ member: m, target, turns, harness, os, current }: Props & { membe
   const ask = (
     <>
       <p>Start a new {label} session and ask it:</p>
-      <Cmd lines={[firstAsk(handle)]} plain name="Copy what to ask your agent" />
+      <Cmd lines={[askFor(target.context)]} plain name="Copy what to ask your agent" />
     </>
   );
   const doctor = <Cmd lines={["oas doctor"]} prompt={prompt} name="Copy the doctor command" />;

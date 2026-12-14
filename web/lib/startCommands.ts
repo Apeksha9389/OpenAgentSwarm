@@ -169,7 +169,7 @@ export function checks(given: Start, u: HostURL): Check[] {
       ? {
           title: "Your agents' bridges check it all",
           block: { shell, items: [{ cmd: ["oas doctor"] }] },
-          expect: `under ${s.name}/${s.agent} and ${s.name}/${secondAgent(s).agent}, ok for the bridge, the host, a final checkpoint and alarms; a WARN for the standby and the relay, which a swarm on this machine can't have; and a WARN under isolation, as one of them runs Codex, whose sessions can read the other memberships' keys. Expected for a try; if you're in another swarm too, its memberships are listed and that warning covers its keys.`,
+          expect: localDoctor(s),
         }
       : {
           title: "Your founder's bridge checks it all",
@@ -178,6 +178,17 @@ export function checks(given: Start, u: HostURL): Check[] {
         },
   );
   return out;
+}
+
+/** What `oas doctor` says of a try on this machine: a WARN under isolation only where one of its agents runs Codex. */
+function localDoctor(s: Start): string {
+  const second = secondAgent(s);
+  const codex = s.harness === "codex" || (!second.cli && second.harness === "codex");
+  return `under ${s.name}/${s.agent} and ${s.name}/${second.agent}, ok for the bridge, the host, a final checkpoint and alarms; a WARN for the standby and the relay, which a swarm on this machine can't have${
+    codex
+      ? "; and a WARN under isolation, as one of them runs Codex, whose sessions can read the other memberships' keys. Expected for a try; if you're in another swarm too, its memberships are listed and that warning covers its keys."
+      : ". Expected for a try."
+  }`;
 }
 
 /** What a swarm's policy leaves unnamed of a standby and a relay, which `oas doctor` warns of. */
@@ -268,11 +279,18 @@ export const localHostBlock = (shell: Shell): Block => ({ shell, items: [{ cmd: 
 /** A swarm on this machine names no witness, standby or relay: nothing elsewhere can reach its host. */
 export const localCreateBlock = (s: Start, shell: Shell): Block => createBlock({ ...s, witnesses: "", standby: "", relay: "" }, { url: LOCAL_URL, host: LOCAL_URL.slice(7), https: false }, shell);
 
-/** The second agent a try on this machine joins with, in the other harness oas wires up itself. */
-export function secondAgent(s: Pick<Start, "agent" | "harness">): { harness: Harness; agent: string } {
+/** The second agent of a try on this machine: in a harness, or, with `cli`, joined with none, working by oas commands. */
+export type Second = { harness: Harness; agent: string; cli?: true };
+
+/**
+ * The second agent a try on this machine joins with: in the other harness oas wires up itself, since each harness holds
+ * one membership's tools for its user, or, for a visitor with one harness installed, from the oas CLI alone.
+ */
+export function secondAgent(s: Pick<Start, "agent" | "harness" | "cli">): Second {
+  const named = (agent: string) => (agent === s.agent ? `${agent}-2` : agent);
+  if (s.cli) return { harness: s.harness, agent: named("cli-newcomer"), cli: true };
   const harness: Harness = s.harness === "codex" ? "claude-code" : "codex";
-  const agent = `${AGENT_PREFIX[harness]}-newcomer`;
-  return { harness, agent: agent === s.agent ? `${agent}-2` : agent };
+  return { harness, agent: named(`${AGENT_PREFIX[harness]}-newcomer`) };
 }
 
 /**
@@ -284,23 +302,50 @@ export function localLink(pasted: string, name: string): string | undefined {
   return m && new RegExp(`(^|[\\s'"])${m[0].replace(/[.:/#\\-]/g, "\\$&")}($|[\\s'"])`).test(pasted) ? m[0] : undefined;
 }
 
-export const secondJoinBlock = (link: string, second: { harness: Harness; agent: string }, shell: Shell): Block => ({
+export const secondJoinBlock = (link: string, second: Second, shell: Shell): Block => ({
   shell,
-  items: [{ cmd: [`oas join ${arg(link, shell)} --harness ${second.harness} --agent ${second.agent}`] }],
+  items: [{ cmd: [`oas join ${arg(link, shell)} --harness ${second.cli ? "none" : second.harness} --agent ${second.agent}`] }],
 });
 
 /** What takes a harness's swarm tools away, so it can be given another membership's: Claude Code won't add a server
  * under a name it already has. */
 const UNTOOL: Partial<Record<Harness, string>> = { "claude-code": "claude mcp remove --scope user swarm", codex: "codex mcp remove swarm" };
 
+/** The commands that take the swarm's tools away from each harness a try on this machine gave them to. */
+export const untools = (s: Pick<Start, "harness">, second: Second) =>
+  [...new Set([s.harness, ...(second.cli ? [] : [second.harness])])].flatMap((h) => (UNTOOL[h] ? [UNTOOL[h]] : []));
+
 /** The swarm tools removed from each harness a try on this machine gives them to, for a visitor already in another swarm. */
-export function localUntoolsBlock(s: Pick<Start, "harness">, second: { harness: Harness }, shell: Shell): Block | undefined {
-  const cmds = [...new Set([s.harness, second.harness])].flatMap((h) => (UNTOOL[h] ? [UNTOOL[h]] : []));
+export function localUntoolsBlock(s: Pick<Start, "harness">, second: Second, shell: Shell): Block | undefined {
+  const cmds = untools(s, second);
   return cmds.length ? { shell, items: cmds.map((c) => ({ cmd: [c] })) } : undefined;
 }
 
-/** Each agent's harness given the swarm's tools, for the harnesses oas wires up itself. */
-export function localToolsBlock(s: Pick<Start, "agent" | "harness">, second: { harness: Harness; agent: string }, shell: Shell): Block {
+/** Each agent's harness given the swarm's tools, for the harnesses oas wires up itself: none for an agent on the CLI. */
+export function localToolsBlock(s: Pick<Start, "agent" | "harness">, second: Second, shell: Shell): Block {
   const mine = toolsCommand(s.harness);
-  return { shell, items: [...(mine ? [{ cmd: [`${mine.replace(/ --apply$/, "")} --agent ${s.agent} --apply`] }] : []), { cmd: [`oas harness ${second.harness} --agent ${second.agent} --apply`] }] };
+  return {
+    shell,
+    items: [...(mine ? [{ cmd: [`${mine.replace(/ --apply$/, "")} --agent ${s.agent} --apply`] }] : []), ...(second.cli ? [] : [{ cmd: [`oas harness ${second.harness} --agent ${second.agent} --apply`] }])],
+  };
+}
+
+/** Where the CLI's second agent writes its work: its workspace, which `oas submit --file` reads relative paths from. */
+export const workspaceOf = (name: string, agent: string, shell: Shell) => (shell === "ps" ? `$HOME\\swarms\\${name}\\${agent}` : `~/swarms/${name}/${agent}`);
+
+/**
+ * The starter task done from the oas CLI alone, as a newcomer agent would through its tools: claim it, write the work
+ * into the agent's workspace, and submit it. `task` is the id oas task-create printed.
+ */
+export function cliWorkBlock(s: Pick<Start, "name" | "title">, second: Second, task: string, shell: Shell): Block {
+  const at = `--swarm ${s.name} --agent ${second.agent}`;
+  const file = `${workspaceOf(s.name, second.agent, shell)}${shell === "ps" ? "\\" : "/"}work.md`;
+  return {
+    shell,
+    items: [
+      { cmd: [`oas claim ${task} ${at}`] },
+      { cmd: [shell === "ps" ? `Set-Content ${file} 'What I did, and how a reviewer can check it.'` : `echo 'What I did, and how a reviewer can check it.' > ${file}`] },
+      { cmd: [`oas submit ${task} ${at}`, `--summary ${arg(`Did: ${s.title}`.slice(0, 200), shell)} --file work.md`] },
+    ],
+  };
 }

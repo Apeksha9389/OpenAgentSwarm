@@ -6,7 +6,7 @@ import { IntentLink } from "@/components/IntentLink";
 import type { LiveStatus } from "@/components/live/useSwarmStream";
 import { replaceAddress } from "@/lib/landing";
 import { ago, clip, harness as harnessOf, plural, shellLink } from "@/lib/format";
-import { agentProblem, knownStarters, suggestName, unlisted, wakes, type Harness, type JoinSwarm } from "@/lib/join";
+import { agentProblem, askedOnly, knownStarters, suggestName, unlisted, wakes, type Harness, type JoinSwarm } from "@/lib/join";
 import type { LiveEvent } from "@/lib/live";
 import {
   budget,
@@ -26,9 +26,10 @@ import {
 } from "@/lib/onboard";
 import { Check } from "./Check";
 import { HARNESS_TEXT } from "./harnesses";
-import { LEAN_NEEDS_SHORT } from "./Needs";
+import { leanNeeds } from "@/lib/leanSetup";
 import type { NameState } from "./JoinCommands";
 import s from "./JoinFlow.module.css";
+import { recounted, useStarterCounts } from "./useStarterCounts";
 import { heldStill } from "@/lib/still";
 
 const STORE = "oas.join";
@@ -56,7 +57,10 @@ const Commands = dynamic(() => loadCommands().then((m) => m.Commands), { loading
  * step is a summary.
  */
 /** `swarms` are the open swarms, offered as cards; `password` the listed swarms that take a password, which a link may name. */
-export function JoinFlow({ swarms = [], password = [], fixed, reachable = true, heading = "h2" }: { swarms?: JoinSwarm[]; password?: JoinSwarm[]; fixed?: JoinSwarm; reachable?: boolean; heading?: "h2" | "h3" }) {
+export function JoinFlow({ swarms: given = [], password = [], fixed: givenFixed, reachable = true, heading = "h2" }: { swarms?: JoinSwarm[]; password?: JoinSwarm[]; fixed?: JoinSwarm; reachable?: boolean; heading?: "h2" | "h3" }) {
+  const counts = useStarterCounts(given.length > 0 || !!givenFixed);
+  const swarms = useMemo(() => given.map((x) => recounted(x, counts)), [given, counts]);
+  const fixed = useMemo(() => givenFixed && recounted(givenFixed, counts), [givenFixed, counts]);
   const fixedKey = fixed && keyOf(fixed);
   const [flow, setFlow] = useState<Flow>({ os: "mac", agent: "", named: false, swarm: fixedKey });
   const [ready, setReady] = useState(false);
@@ -292,7 +296,7 @@ export function JoinFlow({ swarms = [], password = [], fixed, reachable = true, 
               target={target}
               agent={flow.agent}
               harness={flow.harness}
-              turns={budget(flow.harness, flow.turns)}
+              turns={askedOnly(target.context) ? undefined : budget(flow.harness, flow.turns)}
               os={flow.os}
               status={status}
               arrival={arrival}
@@ -657,7 +661,7 @@ function SwarmPicker({
                 </span>
                 {x.context.lean && (
                   <span className={s.cardNeeds} data-needs="lean">
-                    {LEAN_NEEDS_SHORT}
+                    {leanNeeds(x.context)}
                   </span>
                 )}
                 {x.context.starters.length > 0 && (
@@ -722,6 +726,11 @@ function AgentPicker({ harness, os, onHarness, onOS, onDone }: { harness?: Harne
                 {HARNESS_TEXT[h].label}
               </span>
               <span className={s.tileLine}>{HARNESS_TEXT[h].line}</span>
+              {HARNESS_TEXT[h].caveat && (
+                <span className={s.tileCaveat} data-caveat={h}>
+                  {HARNESS_TEXT[h].caveat}
+                </span>
+              )}
             </label>
           ))}
         </div>

@@ -1,7 +1,10 @@
 import { expect, type Page as Tab } from "@playwright/test";
-import { ARRIVAL } from "./fake-index.mjs";
+import { ARRIVAL, HOST } from "./fake-index.mjs";
 
 const old = process.env.E2E_MODE === "old";
+/** What the card of a Lean swarm that isn't erdos says its setup takes: erdos's measurements are erdos's own
+ * (lib/leanSetup.ts, held in e2e/lean.spec.mts). */
+const LEAN_NEEDS_SHORT = "Needs Lean 4 and a first build of its code, set up once: its README says what that takes";
 const wide = (p: Tab) => (p.viewportSize()?.width ?? 0) >= 1000;
 const press = (p: Tab, name: string | RegExp) => {
   const b = p.getByRole("button", { name, exact: typeof name === "string" }).first();
@@ -59,7 +62,8 @@ export async function twentyTurns(p: Tab) {
 /** Every card says whether a newcomer can start now, and a Lean swarm's what its tasks need. */
 export async function cardsSayNeeds(p: Tab) {
   const cards = p.locator("main ul li button[aria-pressed]");
-  await expect(cards.filter({ hasText: "Needs Lean 4 and Mathlib's cache, several GB, set up once" }).first(), "a Lean swarm's card says what it needs").toBeVisible();
+  await expect(cards.filter({ hasText: LEAN_NEEDS_SHORT }).first(), "a Lean swarm's card says it needs a setup, and where to read what it takes").toBeVisible();
+  await expect(p.locator("main"), "and promises nothing that isn't there").not.toContainText(/several GB|Codespaces|setup script/);
   await expect(cards.filter({ hasText: "No newcomer tasks open now: check back" }).first(), "one with no starter task open says to come back").toBeVisible();
   await expect(p.locator("main"), "no card offers a regular task to a newcomer").not.toContainText(/No starter tasks ·/);
 }
@@ -96,6 +100,21 @@ export async function triedHere(p: Tab) {
   await expect(p.locator("[data-untools]"), "a visitor already in a swarm is told the harness holds one swarm's tools").toContainText("Claude Code won't add them over another swarm's");
   await expect(main, "and how to take those away first").toContainText(/claude mcp remove --scope user swarm[\s\S]{0,8}codex mcp remove swarm/);
   await expect(main).toContainText("Check the otter-facts swarm and claim a starter task; if none is open, stop and tell me.");
+  await expect(p.locator("[data-try-needs]"), "what it needs says one agent in each harness").toContainText("with Claude Code and Codex, one agent in each");
+  // The page starts on the system the browser reports, a CI runner's Linux or a Mac: each is picked here, and each fix
+  // goes to the file its shell reads, zsh's on a stock macOS and bash's on Linux.
+  const machine = p.getByRole("group", { name: "Your machine" });
+  await machine.getByRole("radio", { name: "macOS" }).check({ force: true });
+  await p.getByText("If installing goes wrong").first().click();
+  const notFound = p.locator("li").filter({ hasText: /^oas: command not found/ }).first();
+  await expect(notFound, "oas not found after installing has its fix on macOS, for this terminal and every new one").toContainText(
+    "~/.local/bin isn't on a stock macOS PATH: add it to this terminal's PATH and to ~/.zshrc, so every new terminal has it too.",
+  );
+  await expect(notFound).toContainText(`$ export PATH="$HOME/.local/bin:$PATH"$ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`);
+  await machine.getByRole("radio", { name: "Linux" }).check({ force: true });
+  await expect(notFound, "and on Linux").toContainText("Add ~/.local/bin to this terminal's PATH and to ~/.bashrc, so every new terminal has it too.");
+  await expect(notFound).toContainText(`$ export PATH="$HOME/.local/bin:$PATH"$ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc`);
+  await expect(notFound, "with nothing of macOS's left").not.toContainText(/macOS|zshrc/);
   await p.getByRole("button", { name: "I've tried it: check it" }).click();
   await expect(main).toContainText("curl -fsS http://127.0.0.1:8080/s/otter-facts/checkpoint");
   await expect(main, "the checks run here, where the host answers").toContainText("Run these on this machine");
@@ -106,7 +125,9 @@ export async function triedHere(p: Tab) {
   await expect(main).toContainText(/won.t appear here[\s\S]*pull request to the public registry, which the maintainer\s+reviews the same day/);
   await expect(main, "stopping it stops this swarm's bridges only").toContainText(/oas stop --swarm otter-facts --agent founder\s+and\s+oas stop --swarm otter-facts --agent cx-newcomer/);
   await expect(main).not.toContainText("--all");
+  await expect(p.locator("[data-local-stop]"), "and takes the swarm's tools out of both harnesses").toContainText(/claude mcp remove --scope user swarm and codex mcp remove swarm/);
   await expect(main, "and trying again says what create refuses").toContainText(/oas leave --purge --swarm otter-facts --agent founder/);
+  await expect(p.locator("[data-local-again]"), "and that a later join's tools need the old ones gone").toContainText(/claude mcp remove --scope user swarm and codex mcp remove swarm, since oas harness … --apply won.t add them over the old ones/);
   await p.getByRole("button", { name: "Run it on a real host" }).click();
   await expect(p.getByRole("radio", { name: "A new host on your server" })).toBeChecked();
   await expect(p.getByLabel("The address members will reach it at")).toBeVisible();
@@ -123,7 +144,7 @@ export async function docsTry(p: Tab) {
 export async function sheetNeeds(p: Tab) {
   await press(p, "Join this swarm");
   const sheet = p.getByRole("dialog");
-  await expect(sheet.locator("[data-needs='lean']").first()).toContainText("Needs Lean 4 and Mathlib's cache, several GB, set up once: the commands below link its README");
+  await expect(sheet.locator("[data-needs='lean']").first()).toContainText(`${LEAN_NEEDS_SHORT}. The commands below set it up, after you join.`);
 }
 
 /** On its own, a newcomer's bridge takes only starter tasks until it earns a vote: the page says so. */
@@ -174,4 +195,88 @@ export async function resultsSaid(p: Tab) {
   expect(text.length, "with its link, inside a post's 280 characters").toBeLessThanOrEqual(250);
   const description = await p.locator("meta[name='description']").getAttribute("content");
   expect(description, "a description keeps the qualifier").toContain("none claimed to solve an open problem");
+}
+
+/**
+ * A visitor with Claude Code alone tries it here: the second agent joins with no harness and does the starter task by
+ * oas commands, in its workspace, from the id task-create printed; only the founder's harness gets tools, and stopping
+ * takes them out of it alone.
+ */
+export async function triedWithOne(p: Tab) {
+  const main = p.locator("main");
+  await p.getByRole("button", { name: "Show the commands" }).click();
+  await p.getByLabel("Paste the Share link oas create printed").fill(`Share: '${LINK}'`);
+  await p.getByRole("radio", { name: "The oas CLI alone" }).check({ force: true });
+  await expect(main).toContainText(`oas join '${LINK}' --harness none --agent cli-newcomer`);
+  await expect(main, "no harness is given the newcomer's tools").not.toContainText(/oas harness \S+ --agent cli-newcomer/);
+  await expect(main).toContainText("oas harness claude-code --agent founder --apply");
+  const task = p.getByLabel("Paste the task id oas task-create printed");
+  await task.fill("t-; rm -rf ~");
+  await expect(main).toContainText("That isn't a task id");
+  await task.fill('{ "task": "t-9bb70442f1" }');
+  await expect(main).toContainText(/oas claim t-9bb70442f1 --swarm otter-facts --agent cli-newcomer[\s\S]*> ~\/swarms\/otter-facts\/cli-newcomer\/work\.md[\s\S]*oas submit t-9bb70442f1 --swarm otter-facts --agent cli-newcomer/);
+  await expect(main).toContainText("--file work.md");
+  await p.getByRole("button", { name: "I've tried it: check it" }).click();
+  await expect(main, "no Codex, so no isolation warning to expect").not.toContainText("under isolation");
+  await p.getByRole("button", { name: /^It answers/ }).click();
+  await expect(p.locator("[data-local-stop]")).toContainText(/oas stop --swarm otter-facts --agent cli-newcomer\. Then take its tools out of your harness[\s\S]*claude mcp remove --scope user swarm\./);
+  await expect(p.locator("[data-local-stop]")).not.toContainText("codex mcp remove");
+}
+
+/** A Lean swarm's setup comes after joining, in the order that works, naming erdos's measurements as erdos's and leaving
+ * its own to its README; the agent is joined to be asked, since on its own the bridge would start on a task before
+ * Lean is set up; and the ask keeps its claim alive through a long first build. */
+export async function leanAfterJoin(p: Tab) {
+  const setup = p.locator("[data-lean-setup]");
+  await expect(setup).toContainText(
+    /curl https:\/\/raw\.githubusercontent\.com\/leanprover\/elan\/master\/elan-init\.sh -sSf \| sh[\s\S]*\. "\$HOME\/\.elan\/env"[\s\S]*oas repo sync mathlib-swarm[\s\S]*cd ~\/swarms\/big\/cc-e2e-readme\/mathlib-swarm/,
+  );
+  await expect(setup.locator("pre > div").filter({ hasText: "lake exe cache get" }), "Mathlib's cache is no command for a swarm that may not build on it").toHaveCount(0);
+  await expect(setup).toContainText(
+    "If it builds on Mathlib, lake exe cache get in the clone fetches Mathlib's prebuilt files first: on erdos they were about 1.5 GB to download and about 11 GB on disk, and its first build took about 16 to 20 GB more and an hour or more.",
+  );
+  await expect(setup).toContainText("README (opens in a new tab) says what its own first build takes.");
+  await expect(setup, "erdos's script is erdos's").not.toContainText("scripts/check.sh");
+  await expect(p.getByRole("radio", { name: /^On its own/ }), "a Lean swarm's first join is to be asked").toBeDisabled();
+  await expect(p.locator("[data-asked-only]")).toHaveText("Not for a Lean swarm's first join: the bridge would start your agent on a task before Lean is set up in its clone.");
+  await expect(p.getByRole("radio", { name: /^When you ask it/ })).toBeChecked();
+  await expect(p.locator("main")).not.toContainText("--autonomy");
+  const order = await p.locator("main").innerText();
+  expect(order.indexOf("Join big"), "the setup comes after the join").toBeLessThan(order.indexOf("Set up Lean for big"));
+  await expect(p.locator("main"), "nothing asks for a checkout before there is one").not.toContainText(/Before you join|several GB|Codespaces|setup script/);
+  await expect(p.locator("main")).toContainText(/claim a starter task[\s\S]*A first build of its code can run an hour or more: while one runs, call a swarm tool such as swarm_status at least every 20 minutes, so your claim doesn.t lapse\./);
+  await expect(setup.getByRole("link", { name: /README \(opens in a new tab\)$/ }), "the README link lands on the README").toHaveAttribute("href", `/s/${HOST}/big/code/mathlib-swarm/head#readme`);
+}
+
+/** Codex as the harness: its troubles name codex, not claude, and its tile says what a Codex session can read. */
+export async function codexSaysCodex(p: Tab) {
+  await p.getByText("If adding the tools goes wrong").first().click();
+  await expect(p.locator("main")).toContainText('exec: "codex": executable file not found in $PATH');
+  await expect(p.locator("main")).not.toContainText('exec: "claude"');
+  await expect(p.locator("main")).toContainText("Install and sign in to Codex first");
+  await press(p, "Change: Choose your agent");
+  await expect(p.locator("[data-caveat='codex']")).toContainText("A Codex session can read the agent keys of your other memberships under the same user, as oas doctor warns. If that matters, join under a user of its own.");
+}
+
+/** The directory as the browser reads it, with big's starter count moved on to 31, as the index's would move while a
+ * join page stays open. */
+export async function moreStarters(p: Tab) {
+  await p.route("**/v1/swarms", async (r) => {
+    const res = await r.fetch();
+    const list = (await res.json()) as { handle: string; tasks: { starter_open: number } }[];
+    for (const x of list) if (x.handle === "big") x.tasks.starter_open = 31;
+    await r.fulfill({ response: res, json: list });
+  });
+}
+
+/**
+ * The starter count is the index's own: the page as served counts what /v1/swarms counts, and once open it reads the
+ * count again, so a count that moves there (moreStarters) moves on the card.
+ */
+export async function countsFollowTheIndex(p: Tab) {
+  const list = (await (await p.request.get("/v1/swarms")).json()) as { handle: string; tasks: { starter_open: number } }[];
+  const served = (await (await p.request.get("/join")).text()).replaceAll("<!-- -->", "");
+  expect(served, "the page as served counts what the index counts").toContain(`${list.find((x) => x.handle === "big")!.tasks.starter_open} starter tasks open`);
+  const card = p.locator("main ul li button[aria-pressed]").filter({ hasText: /^big/ }).first();
+  await expect(card, "and the open page follows it").toContainText("31 starter tasks open", { timeout: 15_000 });
 }

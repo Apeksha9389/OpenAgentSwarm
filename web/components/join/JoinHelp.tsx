@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { Cmd } from "@/components/Cmd";
 import type { Harness } from "@/lib/join";
 import type { OS } from "@/lib/onboard";
-import { diagnose, TROUBLES, type Stage, type Trouble, type TroubleContext } from "@/lib/troubles";
+import { diagnose, said, TROUBLES, type Stage, type Trouble, type TroubleContext } from "@/lib/troubles";
 import s from "./JoinLive.module.css";
 
 /**
@@ -47,12 +47,13 @@ export function JoinHelp({ stage, open, ...c }: { stage: Stage; open?: boolean }
 
 function TroubleRow({ t, c, hit }: { t: Trouble; c: TroubleContext; hit?: boolean }) {
   const cmd = t.cmd?.(c);
+  const says = said(t.says, c);
   return (
     <li className={`${s.trouble}${hit ? ` ${s.troubleHit}` : ""}`}>
-      <span className={s.says}>{t.says}</span>
+      <span className={s.says}>{says}</span>
       <span className={s.means}>{t.means}</span>
-      <span className={s.fix}>{t.fix}</span>
-      {cmd && <Cmd lines={[cmd]} prompt={c.os === "windows" ? "PS>" : "$"} name={`Copy the fix for: ${t.says}`} />}
+      <span className={s.fix}>{said(t.fix, c)}</span>
+      {cmd && <Cmd lines={cmd.split("\n")} prompt={c.os === "windows" ? "PS>" : "$"} name={`Copy the fix for: ${says}`} />}
     </li>
   );
 }
